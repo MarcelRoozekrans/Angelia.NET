@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Angelia.NET.Features.ListChannels;
 using Angelia.NET.Features.Post;
 using Angelia.NET.Features.Read;
 using Angelia.NET.Features.Wait;
@@ -13,6 +14,7 @@ namespace Angelia.NET.Common;
 [JsonSerializable(typeof(PostResult))]
 [JsonSerializable(typeof(ReadResult))]
 [JsonSerializable(typeof(WaitResult))]
+[JsonSerializable(typeof(ListChannelsResult))]
 internal sealed partial class JsonContext : JsonSerializerContext
 {
 }

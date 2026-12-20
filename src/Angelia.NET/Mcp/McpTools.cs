@@ -1,3 +1,4 @@
+using Angelia.NET.Features.ListChannels;
 using Angelia.NET.Features.Post;
 using Angelia.NET.Features.Read;
 using Angelia.NET.Features.Wait;
@@ -17,5 +18,6 @@ public static class McpTools
         PostTool.Tool,
         ReadTool.Tool,
         WaitTool.Tool,
+        ListChannelsTool.Tool,
     ];
 }
