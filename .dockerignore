@@ -1,0 +1,7 @@
+# Only what the image's build stage copies matters; keep build output and local state out of the context.
+**/bin/
+**/obj/
+.git/
+.claude/
+TestResults/
+artifacts/
