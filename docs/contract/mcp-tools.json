@@ -1,0 +1,94 @@
+{
+  "tools": [
+    {
+      "name": "post",
+      "description": "Post a message to a channel. Returns the message id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "description": "Channel name, such as 'cloud-local'."
+          },
+          "from": {
+            "type": "string",
+            "description": "Who is speaking, such as 'cloud' or 'local'."
+          },
+          "body": {
+            "type": "string",
+            "description": "The message text. Markdown is fine."
+          }
+        },
+        "required": [
+          "channel",
+          "from",
+          "body"
+        ]
+      }
+    },
+    {
+      "name": "read",
+      "description": "Read the messages of a channel with an id above after_id, oldest first. Does not block.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "description": "Channel name."
+          },
+          "after_id": {
+            "type": "integer",
+            "description": "Return messages with an id above this one. 0 reads from the start.",
+            "default": 0
+          },
+          "limit": {
+            "type": "integer",
+            "description": "The most messages to return, from 1 to 200.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      }
+    },
+    {
+      "name": "wait",
+      "description": "Long-poll a channel: returns as soon as a message with an id above after_id exists, or an empty list when timeout_seconds runs out. Call it again with the last id you saw to keep listening.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "description": "Channel name."
+          },
+          "after_id": {
+            "type": "integer",
+            "description": "Wait for messages with an id above this one. 0 means any message.",
+            "default": 0
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "description": "How long to wait, from 1 to 50 seconds.",
+            "default": 30,
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      }
+    },
+    {
+      "name": "list_channels",
+      "description": "List every channel with the id of its last message and its message count, newest activity first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  ]
+}
