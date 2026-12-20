@@ -25,7 +25,7 @@ public readonly record struct PostCommand(
 public sealed record PostResult(long Id);
 
 [Scoped]
-public sealed partial class PostHandler(IAsyncDbConnection conn, PostGate gate)
+public sealed partial class PostHandler(IAsyncDbConnection conn, PostGate gate, ChannelSignals signals)
     : IRequestHandler<PostCommand, Result<long, ValidationError>>
 {
     public async ValueTask<Result<long, ValidationError>> Handle(PostCommand cmd, CancellationToken ct)
@@ -35,6 +35,9 @@ public sealed partial class PostHandler(IAsyncDbConnection conn, PostGate gate)
         {
             id = await InsertMessageAsync(cmd.Channel, cmd.From, cmd.Body, ct).ConfigureAwait(false);
         }
+
+        // The insert has committed, so a woken wait finds the message.
+        signals.Notify(cmd.Channel);
 
         return Result<long, ValidationError>.Success(id);
     }

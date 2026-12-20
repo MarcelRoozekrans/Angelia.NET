@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
 using Xunit;
 
@@ -21,6 +23,9 @@ public class AngeliaFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     /// <summary>A host on an existing database, such as a second host after a restart.</summary>
     internal AngeliaFactory(string connectionString) => _connectionString = connectionString;
+
+    /// <summary>Every log entry the host wrote, for tests that check what reaches the log.</summary>
+    public CapturedLogs Logs { get; } = new();
 
     /// <summary>The connection string of this fixture's database.</summary>
     public string ConnectionString =>
@@ -48,6 +53,7 @@ public class AngeliaFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:Postgres", ConnectionString);
+        builder.ConfigureServices(services => services.AddSingleton<ILoggerProvider>(Logs));
     }
 
     public Task<McpClient> ConnectAsync(CancellationToken cancellationToken = default) =>
