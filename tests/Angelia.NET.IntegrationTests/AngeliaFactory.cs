@@ -24,6 +24,9 @@ public class AngeliaFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>A host on an existing database, such as a second host after a restart.</summary>
     internal AngeliaFactory(string connectionString) => _connectionString = connectionString;
 
+    /// <summary>The shared secret this host is configured with.</summary>
+    public string Secret { get; } = "test-secret-" + Guid.NewGuid().ToString("N");
+
     /// <summary>Every log entry the host wrote, for tests that check what reaches the log.</summary>
     public CapturedLogs Logs { get; } = new();
 
@@ -53,19 +56,29 @@ public class AngeliaFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:Postgres", ConnectionString);
+        builder.UseSetting("Angelia:Secret", Secret);
         builder.ConfigureServices(services => services.AddSingleton<ILoggerProvider>(Logs));
     }
 
+    /// <summary>Connects to <c>/mcp</c> with the secret as a bearer header.</summary>
     public Task<McpClient> ConnectAsync(CancellationToken cancellationToken = default) =>
-        ConnectAsync("/mcp", cancellationToken);
+        ConnectAsync("/mcp", Secret, cancellationToken);
 
-    public async Task<McpClient> ConnectAsync(string path, CancellationToken cancellationToken = default)
+    /// <summary>Connects to <paramref name="path"/>, with a bearer header when <paramref name="bearer"/> is given.</summary>
+    public async Task<McpClient> ConnectAsync(string path, string? bearer, CancellationToken cancellationToken = default)
     {
+        var headers = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (bearer is not null)
+        {
+            headers["Authorization"] = "Bearer " + bearer;
+        }
+
         var transport = new HttpClientTransport(
             new HttpClientTransportOptions
             {
                 Endpoint = new Uri(Server.BaseAddress, path),
                 TransportMode = HttpTransportMode.StreamableHttp,
+                AdditionalHeaders = headers,
             },
             CreateClient(),
             ownsHttpClient: true);

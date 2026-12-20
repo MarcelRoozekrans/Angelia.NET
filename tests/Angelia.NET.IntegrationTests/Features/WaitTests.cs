@@ -115,6 +115,7 @@ public sealed class WaitTests(AngeliaFactory factory) : IClassFixture<AngeliaFac
                 System.Text.Encoding.UTF8,
                 "application/json"),
         };
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", factory.Secret);
         request.Headers.Accept.ParseAdd("application/json");
         request.Headers.Accept.ParseAdd("text/event-stream");
 
