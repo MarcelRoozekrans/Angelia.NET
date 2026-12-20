@@ -1,12 +1,20 @@
 using Angelia.NET.Common;
 using Angelia.NET.Mcp;
 using Angelia.NET.Persistence;
+using Angelia.NET.Security;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Fail closed: without a shared secret the server does not start (product-line ADR-231).
+var secret = SharedSecret.FromConfiguration(builder.Configuration);
 var connectionString = Storage.GetConnectionString(builder.Configuration);
+
+// A claude.ai connector puts the secret in the path, /mcp/<secret>. The hosting diagnostics log
+// every request's full path at Information before any middleware runs, so they stay at Warning
+// whatever the configuration says. SharedSecretGate rewrites the path before anything else logs it.
+builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 
 builder.Services.AddHealthChecks();
 builder.Services.AddAngelia();
@@ -30,7 +38,10 @@ builder.Services.AddOpenTelemetry()
     .WithTracing(t =>
     {
         t.SetSampler(new ParentBasedSampler(new TraceIdRatioBasedSampler(traceSampleRatio)))
-            .AddAspNetCoreInstrumentation()
+            // The request span records the path before SharedSecretGate rewrites it, so a secret in
+            // the path is replaced there too.
+            .AddAspNetCoreInstrumentation(o => o.EnrichWithHttpRequest = static (activity, request) =>
+                activity.SetTag("url.path", SecretRedaction.RedactPath(request.Path)))
             .AddSource(Telemetry.MediatorSourceName)
             .AddSource(Telemetry.SourceName);
         if (consoleTelemetry)
@@ -64,6 +75,10 @@ var app = builder.Build();
 // The schema is current before the first request: the plain SQL migrations run at start-up.
 var applied = await Storage.MigrateAsync(connectionString, app.Lifetime.ApplicationStopping).ConfigureAwait(false);
 StartupLog.MigrationsApplied(app.Logger, applied);
+
+// Before routing, so the gate can turn /mcp/<secret> into /mcp before an endpoint is chosen.
+app.UseSharedSecret(secret);
+app.UseRouting();
 
 app.MapMcp("/mcp");
 
