@@ -1,5 +1,22 @@
-# Claude Code agent instructions
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 The instructions for this repo live in AGENTS.md, which other tools read too.
 
 @AGENTS.md
+
+## Current state
+
+The repository holds only documents so far: one Spec, two ADRs, the README and the agent instructions. There is no solution, no CI and no build or test command yet. The v0.1 build starts by scaffolding from `za-vertical-slice` (see AGENTS.md). Once that exists, add the real build, test and contract-generation commands here, including how to run a single test, and remove this section.
+
+## Points from the Spec that are easy to miss
+
+The Spec is `docs/specs/angelia-net-let-agent-sessions-message-each-other.md`. Its "Starting point" draft shows the logic only. Do not copy it as is: it uses SQLite, reflection-based tool discovery (`WithToolsFromAssembly`), a header-only token check with plain string comparison, and it lets the server start without a secret. All four go against the Spec's own criteria or the product-line standards.
+
+* **`wait` must not lose a post.** Register for the channel's wake-up signal *before* reading, then sleep on it (criterion 4). The signals are in-process, which is why running more than one instance is out of scope.
+* **Clamp inputs on the server.** `read` clamps `limit` to 1–200. `wait` clamps `timeout_seconds` to 1–50 so a call stays under MCP client timeouts.
+* **One secret, two routes.** `Authorization: Bearer <secret>` on `/mcp` and the path form `/mcp/<secret>` for claude.ai custom connectors, which cannot send headers. Compare in constant time, return 401 for a missing or wrong secret, and refuse to start when none is configured.
+* **Keep the data model open for later.** ADR-285 puts a read-only query API, Blazor components and OIDC in a later Spec, so the v0.1 message table must not block a query API over the same messages.
+* **The contract is a build output.** `docs/contract/` is generated from the tool definitions and CI fails when it is stale. Regenerate it in the same change as any change to a tool's name, description or input schema.
+* Criteria 8 to 10 (Claude Code, claude.ai and opencode clients) are checked by hand after a deploy, not in CI.
