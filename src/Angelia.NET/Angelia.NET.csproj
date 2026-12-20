@@ -1,6 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <RootNamespace>Angelia.NET</RootNamespace>
+    <!-- An app, shipped as a binary and an image, never as a NuGet package. The Web SDK implies
+         both; they are stated so ci-baseline's product-line check, which reads the project
+         file, does not count the host as a library. -->
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
     <!-- ZAM003: class request types are fine here.
          ZAM008: handlers take constructor dependencies; they are resolved through DI. -->
     <NoWarn>$(NoWarn);ZAM003;ZAM008</NoWarn>
