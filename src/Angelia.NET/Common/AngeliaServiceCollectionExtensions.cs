@@ -30,6 +30,7 @@ public static class AngeliaServiceCollectionExtensions
         services.AddAngeliaNETServices();
 
         services.AddSingleton<PostGate>();
+        services.AddSingleton<ChannelSignals>();
 
         return services;
     }

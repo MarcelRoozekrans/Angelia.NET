@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Angelia.NET.Features.Post;
 using Angelia.NET.Features.Read;
+using Angelia.NET.Features.Wait;
 
 namespace Angelia.NET.Common;
 
@@ -11,6 +12,7 @@ namespace Angelia.NET.Common;
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
 [JsonSerializable(typeof(PostResult))]
 [JsonSerializable(typeof(ReadResult))]
+[JsonSerializable(typeof(WaitResult))]
 internal sealed partial class JsonContext : JsonSerializerContext
 {
 }
