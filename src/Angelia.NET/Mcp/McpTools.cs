@@ -1,3 +1,6 @@
+using Angelia.NET.Features.Post;
+using Angelia.NET.Features.Read;
+
 namespace Angelia.NET.Mcp;
 
 /// <summary>
@@ -8,5 +11,9 @@ namespace Angelia.NET.Mcp;
 /// </summary>
 public static class McpTools
 {
-    public static IReadOnlyList<McpTool> All { get; } = [];
+    public static IReadOnlyList<McpTool> All { get; } =
+    [
+        PostTool.Tool,
+        ReadTool.Tool,
+    ];
 }

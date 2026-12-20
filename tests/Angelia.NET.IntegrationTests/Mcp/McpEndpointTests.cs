@@ -16,7 +16,7 @@ public sealed class McpEndpointTests(AngeliaFactory factory) : IClassFixture<Ang
 
         Assert.Equal("Angelia.NET", client.ServerInfo?.Name);
         Assert.NotNull(client.ServerCapabilities.Tools);
-        Assert.Empty(tools);
+        Assert.Equal(["post", "read"], tools.Select(t => t.Name).Order(StringComparer.Ordinal).ToList());
     }
 
     [Fact]

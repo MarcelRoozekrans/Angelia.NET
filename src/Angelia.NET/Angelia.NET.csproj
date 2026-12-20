@@ -17,6 +17,13 @@
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
 
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="AdoNet.Async" />
+    <PackageReference Include="AdoNet.Async.Adapters" />
+    <PackageReference Include="ZeroAlloc.ORM" />
+    <PackageReference Include="ZeroAlloc.ORM.Abstractions" />
+    <PackageReference Include="ZeroAlloc.ORM.Generator" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+
     <PackageReference Include="OpenTelemetry.Exporter.Console" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
@@ -37,6 +44,10 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
     </PackageReference>
+  </ItemGroup>
+  <!-- Plain SQL migrations, embedded and applied at start-up by ZeroAlloc.ORM's MigrationRunner. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Persistence/Migrations/*.sql" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="ZeroAlloc.Mediator" />

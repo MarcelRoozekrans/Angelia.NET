@@ -28,6 +28,14 @@ When you are given one goal, such as "finish milestone v0.1", work through the i
 
 ## Commands
 
+The integration tests and the server need PostgreSQL. Start one with Docker and point both at it:
+
+```sh
+docker run -d --name angelia-pg -e POSTGRES_USER=angelia -e POSTGRES_PASSWORD=angelia -p 127.0.0.1:55432:5432 postgres:19
+export ANGELIA_TEST_POSTGRES="Host=localhost;Port=55432;Username=angelia;Password=angelia;Database=angelia"   # tests: each fixture creates and drops a database of its own
+export ConnectionStrings__Postgres="$ANGELIA_TEST_POSTGRES"   # the server; migrations run at start-up
+```
+
 ```sh
 dotnet build -c Release                     # whole solution; warnings, AOT and trimming warnings are errors
 dotnet test                                 # unit, convention and integration tests
@@ -39,6 +47,8 @@ dotnet run --project src/Angelia.NET        # run the server locally; MCP endpoi
 ## Layout
 
 * `src/Angelia.NET/Features/<Tool>/` holds one slice per MCP tool: the mediator request, its handler and a static `<Name>Tool` class with the tool's definition and invoker. Each tool is listed by hand in `Mcp/McpTools.cs`, so registration needs no reflection; the convention tests check the slice shape.
+* A tool reads its arguments with `Mcp/ToolArguments.cs` and sends its request through the mediator. Expected failures come back as `Result` values; the validation behavior returns `Result<T, ValidationError>` instead of throwing, and `Mcp/ToolResults.cs` turns them into MCP tool errors. Tool results are JSON from the source-generated `Common/JsonContext.cs`.
+* `Persistence/Migrations/*.sql` are plain SQL migrations, embedded and applied at start-up by ZeroAlloc.ORM's `MigrationRunner`. Each slice holds its own `[Query]` or `[Command]` SQL.
 * `Mcp/McpServerSetup.cs` serves `tools/list` and `tools/call` from that list over Streamable HTTP, in stateless mode.
 
 ## Commits
