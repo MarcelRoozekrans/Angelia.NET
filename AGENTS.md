@@ -41,6 +41,7 @@ export Angelia__Secret="$(openssl rand -hex 32)"   # the server refuses to start
 dotnet build -c Release                     # whole solution; warnings, AOT and trimming warnings are errors
 dotnet test                                 # unit, convention and integration tests
 dotnet test tests/Angelia.NET.IntegrationTests --filter "FullyQualifiedName~McpEndpointTests"   # one class or test
+ANGELIA_UPDATE_CONTRACT=1 dotnet test tests/Angelia.NET.IntegrationTests --filter FullyQualifiedName~ContractTests   # regenerate docs/contract after a tool change
 dotnet publish src/Angelia.NET -c Release -r linux-x64   # Native AOT binary; needs clang
 dotnet run --project src/Angelia.NET        # run the server locally; MCP endpoint at /mcp
 ```
