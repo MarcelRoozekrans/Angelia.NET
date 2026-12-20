@@ -94,6 +94,93 @@ jobs:
           file artifacts/aot/Angelia.NET | grep -q 'ELF 64-bit'
           if ls artifacts/aot/*.dll > /dev/null 2>&1; then echo "Managed assemblies were published next to the binary." >&2; exit 1; fi
 
+  # The container image: builds it from the Dockerfile, which publishes the host as Native AOT, checks that it refuses
+  # to start without a secret, then starts it on PostgreSQL with every setting from environment variables and runs the
+  # smoke test against it. CI never pushes the image to a registry.
+  container-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: angelia
+          POSTGRES_PASSWORD: angelia
+          POSTGRES_DB: angelia
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U angelia"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build the image
+        run: |
+          set -o pipefail
+          docker build --progress plain -t angelia-net:ci . 2>&1 | tee build.log
+          if grep -E '(warning|error) (IL|CS|AOT)[0-9]+' build.log; then
+            echo "::error::The Native AOT publish in the image reported AOT, trimming or compiler warnings." >&2
+            exit 1
+          fi
+          user="$(docker image inspect -f '{{.Config.User}}' angelia-net:ci)"
+          if [ -z "$user" ] || [ "$user" = root ] || [ "$user" = 0 ]; then
+            echo "The image runs as '$user', not as a user without root rights." >&2; exit 1
+          fi
+
+      - name: Check the image refuses to start without a secret
+        run: |
+          if docker run --rm angelia-net:ci > no-secret.log 2>&1; then
+            echo "The container started without a secret." >&2; exit 1
+          fi
+          grep -q 'No shared secret is configured' no-secret.log
+          echo "The container refuses to start without a secret."
+
+      - name: Start the container
+        run: |
+          secret="$(openssl rand -hex 32)"
+          echo "::add-mask::$secret"
+          echo "ANGELIA_SECRET=$secret" >> "$GITHUB_ENV"
+          docker run -d --name angelia --network host \
+            -e ASPNETCORE_HTTP_PORTS=8080 \
+            -e "Angelia__Secret=$secret" \
+            -e "ConnectionStrings__Postgres=Host=localhost;Port=5432;Username=angelia;Password=angelia;Database=angelia" \
+            angelia-net:ci
+          for i in $(seq 1 60); do
+            if [ "$(docker inspect -f '{{.State.Running}}' angelia)" != "true" ]; then
+              echo "The container exited during startup." >&2; exit 1
+            fi
+            if curl -sf http://localhost:8080/healthz > /dev/null; then
+              echo "The container answers."; exit 0
+            fi
+            sleep 1
+          done
+          echo "The container did not answer within 60 seconds." >&2
+          exit 1
+
+      - name: Run the smoke test against the container
+        env:
+          ANGELIA_URL: http://localhost:8080
+        run: tests/smoke/smoke.sh
+
+      # The smoke test sent the secret as a header and in the path; neither may reach the container's log.
+      - name: Check the log does not hold the secret
+        run: |
+          docker logs angelia > container.log 2>&1
+          if grep -qF "$ANGELIA_SECRET" container.log; then
+            echo "The container log holds the secret." >&2; exit 1
+          fi
+          echo "The container log does not hold the secret."
+
+      - name: Show the container's log
+        if: always()
+        run: docker logs angelia 2>&1 || true
+
   commitlint:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

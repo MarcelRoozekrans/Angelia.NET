@@ -44,6 +44,8 @@ dotnet test tests/Angelia.NET.IntegrationTests --filter "FullyQualifiedName~McpE
 ANGELIA_UPDATE_CONTRACT=1 dotnet test tests/Angelia.NET.IntegrationTests --filter FullyQualifiedName~ContractTests   # regenerate docs/contract after a tool change
 dotnet publish src/Angelia.NET -c Release -r linux-x64   # Native AOT binary; needs clang
 dotnet run --project src/Angelia.NET        # run the server locally; MCP endpoint at /mcp
+docker build -t angelia-net .                # the container image; see docs/hosting.md
+ANGELIA_URL=http://localhost:8080 ANGELIA_SECRET="$Angelia__Secret" tests/smoke/smoke.sh   # smoke-test a running server
 ```
 
 ## Layout
