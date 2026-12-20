@@ -1,0 +1,31 @@
+# Working on Angelia.NET
+
+These rules are for any AI coding session that builds Angelia.NET, including unattended runs.
+
+## Start here
+
+* Read the product-line standards first: https://github.com/MarcelRoozekrans/product-line/blob/main/standards.md. They hold the rules for every product in the line (Native AOT, warnings as errors, ZeroAlloc libraries first, Result values, no EF Core in applications, security boundaries that fail closed, and the rules for unattended build sessions). The decisions behind them are in that repository's `docs/adr/`.
+* Then read every Spec in `docs/specs/` and every ADR in `docs/adr/` of this repository. They say what Angelia.NET does and why. The issues of a milestone each link to their Spec.
+* From the start of the build, these documents are the source. If a criterion changes while building, update the Spec in `docs/specs/` in the same pull request and mention it in the issue.
+
+## No superpowers skills
+
+Do not use the superpowers skills (`superpowers:*`) in this repository. Work straight from the Specs in `docs/specs/` and the ADRs in `docs/adr/`.
+
+## Unattended runs
+
+When you are given one goal, such as "finish milestone v0.1", work through the issues of that milestone in the order of their dependencies, following the unattended rules in `standards.md`. At the end, leave a short summary in the milestone's last pull request or in a comment on its issues: what was built, and which open questions were written down.
+
+## What is specific to Angelia.NET
+
+* Angelia.NET is an MCP server over Streamable HTTP: a mailbox through which separate agent sessions post and read messages on named channels.
+* It starts from the ZeroAlloc template `za-vertical-slice` (`dotnet new install ZeroAlloc.Templates`), one slice per MCP tool (product-line ADR-264).
+* Storage is PostgreSQL through ZeroAlloc.ORM with plain SQL migrations (product-line ADR-228). Tests run against a real PostgreSQL; CI provides it as a service container.
+* Native AOT is a requirement (product-line ADR-222): tool registration and JSON serialization use source generation, no runtime reflection.
+* The server refuses to start without a configured secret (product-line ADR-231).
+* The MCP tool list is generated into `docs/contract/` and CI fails when it is stale (product-line ADR-262).
+* Target .NET 10. Package ids, if any, are `Angelia.NET` and `Angelia.NET.*` (product-line ADR-013).
+
+## Commits
+
+* Conventional commits. No AI signatures and no nested parentheses in a commit body (see `standards.md`, Public text).
