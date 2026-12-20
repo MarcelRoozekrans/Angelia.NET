@@ -8,7 +8,7 @@ The instructions for this repo live in AGENTS.md, which other tools read too.
 
 ## Current state
 
-The repository holds only documents so far: one Spec, two ADRs, the README and the agent instructions. There is no solution, no CI and no build or test command yet. The v0.1 build starts by scaffolding from `za-vertical-slice` (see AGENTS.md). Once that exists, add the real build, test and contract-generation commands here, including how to run a single test, and remove this section.
+The solution is scaffolded from `za-vertical-slice`. The build, test and publish commands are in AGENTS.md under Commands. The milestone v0.1 issues add the tools, storage, authentication, CI, the contract and the container image.
 
 ## Points from the Spec that are easy to miss
 

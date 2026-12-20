@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Angelia.NET/Angelia.NET.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Angelia.NET.UnitTests/Angelia.NET.UnitTests.csproj" />
+    <Project Path="tests/Angelia.NET.ConventionTests/Angelia.NET.ConventionTests.csproj" />
+    <Project Path="tests/Angelia.NET.IntegrationTests/Angelia.NET.IntegrationTests.csproj" />
+  </Folder>
+</Solution>

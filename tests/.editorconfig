@@ -1,0 +1,4 @@
+[*.cs]
+# Test names are sentences with underscores, such as Wait_returns_at_once_when_messages_exist,
+# so they read as the behaviour they check. CA1707 is meant for public library APIs.
+dotnet_diagnostic.CA1707.severity = none

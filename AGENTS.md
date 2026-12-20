@@ -26,6 +26,21 @@ When you are given one goal, such as "finish milestone v0.1", work through the i
 * The MCP tool list is generated into `docs/contract/` and CI fails when it is stale (product-line ADR-262).
 * Target .NET 10. Package ids, if any, are `Angelia.NET` and `Angelia.NET.*` (product-line ADR-013).
 
+## Commands
+
+```sh
+dotnet build -c Release                     # whole solution; warnings, AOT and trimming warnings are errors
+dotnet test                                 # unit, convention and integration tests
+dotnet test tests/Angelia.NET.IntegrationTests --filter "FullyQualifiedName~McpEndpointTests"   # one class or test
+dotnet publish src/Angelia.NET -c Release -r linux-x64   # Native AOT binary; needs clang
+dotnet run --project src/Angelia.NET        # run the server locally; MCP endpoint at /mcp
+```
+
+## Layout
+
+* `src/Angelia.NET/Features/<Tool>/` holds one slice per MCP tool: the mediator request, its handler and a static `<Name>Tool` class with the tool's definition and invoker. Each tool is listed by hand in `Mcp/McpTools.cs`, so registration needs no reflection; the convention tests check the slice shape.
+* `Mcp/McpServerSetup.cs` serves `tools/list` and `tools/call` from that list over Streamable HTTP, in stateless mode.
+
 ## Commits
 
 * Conventional commits. No AI signatures and no nested parentheses in a commit body (see `standards.md`, Public text).
