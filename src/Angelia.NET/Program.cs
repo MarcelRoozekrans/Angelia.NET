@@ -1,12 +1,16 @@
 using Angelia.NET.Common;
 using Angelia.NET.Mcp;
+using Angelia.NET.Persistence;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var connectionString = Storage.GetConnectionString(builder.Configuration);
+
 builder.Services.AddHealthChecks();
 builder.Services.AddAngelia();
+builder.Services.AddStorage(connectionString);
 builder.Services.AddAngeliaMcpServer(McpTools.All);
 
 // ---------------------------------------------------------------------------
@@ -56,6 +60,10 @@ builder.Services.AddOpenTelemetry()
     });
 
 var app = builder.Build();
+
+// The schema is current before the first request: the plain SQL migrations run at start-up.
+var applied = await Storage.MigrateAsync(connectionString, app.Lifetime.ApplicationStopping).ConfigureAwait(false);
+StartupLog.MigrationsApplied(app.Logger, applied);
 
 app.MapMcp("/mcp");
 

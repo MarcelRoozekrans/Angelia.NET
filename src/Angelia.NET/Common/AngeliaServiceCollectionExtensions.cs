@@ -1,3 +1,4 @@
+using Angelia.NET.Persistence;
 using ZeroAlloc.Mediator.Telemetry;
 using ZeroAlloc.Mediator.Validation;
 
@@ -19,6 +20,16 @@ public static class AngeliaServiceCollectionExtensions
                 // in every request pipeline; WithTelemetry() is the documented fluent marker
                 // and registers nothing. Program.cs subscribes OpenTelemetry to its meter.
                 .WithTelemetry();
+
+        // The validation behavior resolves ValidatorFor<TRequest> from DI and skips
+        // requests that have none, so every [Validate] validator must be registered.
+        services.AddZeroAllocValidators();
+
+        // ZA.Inject-generated registry: registers every class in this assembly marked
+        // [Scoped], which sets the lifetime of the handlers AddMediator() registered.
+        services.AddAngeliaNETServices();
+
+        services.AddSingleton<PostGate>();
 
         return services;
     }
