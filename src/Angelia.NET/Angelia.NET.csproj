@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>Angelia.NET</RootNamespace>
+    <!-- ZAM003: class request types are fine here.
+         ZAM008: handlers take constructor dependencies; they are resolved through DI. -->
+    <NoWarn>$(NoWarn);ZAM003;ZAM008</NoWarn>
+    <!-- Ships as Native AOT (product-line ADR-222). PublishAot turns on the AOT and
+         trimming analyzers in every build, and TreatWarningsAsErrors makes them errors. -->
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
+
+    <PackageReference Include="OpenTelemetry.Exporter.Console" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+
+    <PackageReference Include="ZeroAlloc.Mediator" />
+    <PackageReference Include="ZeroAlloc.Mediator.Generator">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="ZeroAlloc.Mediator.Validation" />
+    <PackageReference Include="ZeroAlloc.Mediator.Telemetry" />
+    <PackageReference Include="ZeroAlloc.Validation" />
+    <PackageReference Include="ZeroAlloc.Validation.Inject" />
+    <PackageReference Include="ZeroAlloc.Results" />
+    <PackageReference Include="ZeroAlloc.Inject" />
+    <PackageReference Include="ZeroAlloc.Inject.Generator">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="ZeroAlloc.Mediator" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Angelia.NET.UnitTests" />
+    <InternalsVisibleTo Include="Angelia.NET.IntegrationTests" />
+    <InternalsVisibleTo Include="Angelia.NET.ConventionTests" />
+  </ItemGroup>
+</Project>
