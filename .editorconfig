@@ -1,0 +1,31 @@
+root = true
+
+[*]
+end_of_line = lf
+charset = utf-8
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+[*.{yml,yaml,json,xml,props,targets,csproj,slnx}]
+indent_style = space
+indent_size = 2
+
+[*.sql]
+indent_style = space
+indent_size = 2
+
+[*.cs]
+indent_style = space
+indent_size = 4
+# A readonly struct or member cannot be copied defensively. Enforced as build warnings
+# through EnforceCodeStyleInBuild in Directory.Build.props.
+dotnet_diagnostic.IDE0250.severity = warning
+dotnet_diagnostic.IDE0251.severity = warning
+
+# Test names are sentences with underscores, such as Wait_returns_at_once_when_messages_exist,
+# so they read as the behaviour they check. CA1707 is meant for public library APIs.
+[tests/**.cs]
+dotnet_diagnostic.CA1707.severity = none
+# xUnit's own analyzer, xUnit1030, forbids ConfigureAwait(false) in test methods, because it can
+# break xUnit's parallelism limits; MA0004 asks for the opposite.
+dotnet_diagnostic.MA0004.severity = none

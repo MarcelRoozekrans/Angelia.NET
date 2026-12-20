@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    # Tests that need storage run against a real PostgreSQL, never a fake. They read the
+    # connection string from ANGELIA_TEST_POSTGRES.
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: angelia
+          POSTGRES_PASSWORD: angelia
+          POSTGRES_DB: angelia
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U angelia"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      ANGELIA_TEST_POSTGRES: "Host=localhost;Port=5432;Username=angelia;Password=angelia;Database=angelia"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # Whitespace and charset follow .editorconfig; folder mode needs no restore or build.
+      - name: Check formatting
+        run: dotnet format whitespace . --folder --verify-no-changes
+
+      - name: Restore
+        run: dotnet restore Angelia.NET.slnx
+
+      # Warnings are errors, including the AOT and trimming analyzers that PublishAot turns on.
+      - name: Build
+        run: dotnet build Angelia.NET.slnx --no-restore -c Release
+
+      - name: Test
+        run: dotnet test Angelia.NET.slnx --no-build -c Release
+
+  # The host ships as Native AOT (product-line ADR-222). The publish treats every AOT and trimming
+  # warning as an error; the check after it also fails on any warning line, so a warning that is
+  # not promoted still stops the pull request.
+  aot-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Publish the host as Native AOT
+        run: |
+          set -o pipefail
+          dotnet publish src/Angelia.NET -c Release -r linux-x64 -o artifacts/aot 2>&1 | tee publish.log
+          if grep -E '(warning|error) (IL|CS|AOT)[0-9]+' publish.log; then
+            echo "::error::The Native AOT publish reported AOT, trimming or compiler warnings." >&2
+            exit 1
+          fi
+
+      # Only a native executable was published, so the host cannot be running on the JIT.
+      - name: Check the output is a native executable
+        run: |
+          file artifacts/aot/Angelia.NET | grep -q 'ELF 64-bit'
+          if ls artifacts/aot/*.dll > /dev/null 2>&1; then echo "Managed assemblies were published next to the binary." >&2; exit 1; fi
+
+  commitlint:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - name: Lint the commits this pull request adds
+        run: >
+          npx --yes --package @commitlint/cli@21.2.1 --package @commitlint/config-conventional@21.2.0
+          commitlint --from ${{ github.event.pull_request.base.sha }} --to ${{ github.event.pull_request.head.sha }} --verbose

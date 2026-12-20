@@ -21,7 +21,8 @@
     <NuGetAuditMode>all</NuGetAuditMode>
     <NuGetAuditLevel>moderate</NuGetAuditLevel>
   </PropertyGroup>
-  <ItemGroup Condition="'$(IsPackable)' != 'false'">
+  <!-- The strict analyzer set runs on every project, tests included (product-line ADR-227). -->
+  <ItemGroup>
     <PackageReference Include="Meziantou.Analyzer">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
