@@ -1,0 +1,77 @@
+name: Release Please
+
+# Keeps the changelog and the version in a release pull request. It never publishes a package
+# or an image: there is no publish job, and nothing here logs in to a registry.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    # Write access is for the GITHUB_TOKEN fallback below; with the release bot token,
+    # release-please acts as the App instead.
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # Pushes and pull requests made with GITHUB_TOKEN trigger no workflows, so a release pull
+      # request opened with it never gets its checks. The release bot GitHub App token acts as the
+      # App, and its pushes trigger CI. The step is skipped while the repository has no release
+      # bot configured, and release-please falls back to GITHUB_TOKEN.
+      - name: Mint a release bot token
+        id: app-token
+        if: ${{ vars.RELEASE_BOT_CLIENT_ID != '' }}
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
+      - name: Release Please
+        uses: googleapis/release-please-action@v5
+        id: release
+        with:
+          token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+
+      # release-please parses every commit with a conventional-commit grammar, and a commit it
+      # cannot parse is dropped from the changelog while this job still reports success.
+      # This checks the outcome rather than the prose: if unreleased feat:/fix: commits exist,
+      # release-please must have produced a release pull request or cut a release.
+      - name: Checkout
+        if: ${{ !steps.release.outputs.release_created }}
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Verify no releasable commit was silently dropped
+        if: ${{ !steps.release.outputs.release_created }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Before the first release there is no tag, so the whole history is the unreleased range.
+          last_tag=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          range=${last_tag:+$last_tag..}HEAD
+          since=${last_tag:-the start of history}
+
+          releasable=$(git log "$range" --format=%s | grep -cE '^(feat|fix)(\(.+\))?!?:' || true)
+          if [ "$releasable" -eq 0 ]; then
+            echo "No releasable commits since $since."
+            exit 0
+          fi
+
+          if gh pr list --state open --json title --jq '.[].title' | grep -qE '^chore\(main\): release'; then
+            echo "$releasable releasable commit(s) since $since, and a release PR is open."
+            exit 0
+          fi
+
+          echo "::error::$releasable releasable commit(s) exist since $since but release-please produced no release PR. A commit it could not parse is dropped from the changelog while this job still succeeds. Check the Release Please step log for 'commit could not be parsed'."
+          git log "$range" --format='  %h %s' | grep -E '(feat|fix)' || true
+          exit 1

@@ -29,7 +29,7 @@ public sealed class VerticalSliceConventionRules
 
     // Two suffixes are checked separately because NetArchTest's Or() doesn't
     // parenthesize the preceding And() chain — combining the namespace filter
-    // with `HaveNameEndingWith("Command").Or().HaveNameEndingWith("Query")`
+    // with `HaveNameEndingWith("Command", StringComparison.Ordinal).Or().HaveNameEndingWith("Query", StringComparison.Ordinal)`
     // matches "*Query" anywhere in the assembly, not just inside Features.
     [Theory]
     [InlineData("Command")]
@@ -40,9 +40,9 @@ public sealed class VerticalSliceConventionRules
             .That()
             .ResideInNamespaceStartingWith("Angelia.NET.Features.")
             .And()
-            .HaveNameEndingWith(suffix)
+            .HaveNameEndingWith(suffix, StringComparison.Ordinal)
             .And()
-            .DoNotHaveNameEndingWith("Validator")
+            .DoNotHaveNameEndingWith("Validator", StringComparison.Ordinal)
             .Should()
             .ImplementInterface(typeof(IRequest<>))
             .GetResult();
@@ -56,7 +56,7 @@ public sealed class VerticalSliceConventionRules
             .That()
             .ResideInNamespaceStartingWith("Angelia.NET.Features.")
             .And()
-            .HaveNameEndingWith("Handler")
+            .HaveNameEndingWith("Handler", StringComparison.Ordinal)
             .Should()
             .BeSealed()
             .And()
@@ -72,7 +72,7 @@ public sealed class VerticalSliceConventionRules
             .That()
             .ResideInNamespaceStartingWith("Angelia.NET.Features.")
             .And()
-            .HaveNameEndingWith("Handler")
+            .HaveNameEndingWith("Handler", StringComparison.Ordinal)
             .Should()
             .ImplementInterface(typeof(IRequestHandler<,>))
             .GetResult();
@@ -90,7 +90,7 @@ public sealed class VerticalSliceConventionRules
             .That()
             .ResideInNamespaceStartingWith("Angelia.NET.Features.")
             .And()
-            .HaveNameEndingWith("Tool")
+            .HaveNameEndingWith("Tool", StringComparison.Ordinal)
             .Should()
             .BePublic()
             .And()

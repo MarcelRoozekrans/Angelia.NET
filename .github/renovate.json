@@ -1,0 +1,13 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "local>MarcelRoozekrans/renovate-config"
+  ],
+  "packageRules": [
+    {
+      "description": "Keep every NuGet version plain, such as 1.2.3, and move it to the new version, as the other products do.",
+      "matchManagers": ["nuget"],
+      "rangeStrategy": "bump"
+    }
+  ]
+}
