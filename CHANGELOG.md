@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.0](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.1.0...v0.2.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* clients that call /mcp/<secret> get 401. Use OAuth or send the secret as Authorization: Bearer <secret> on /mcp.
+
+### Features
+
+* accept Keycloak access tokens on /mcp next to the shared secret ([7e5d284](https://github.com/MarcelRoozekrans/Angelia.NET/commit/7e5d2844bdf8391f0b958ded7cf430a44d1a3fc6))
+* remove the /mcp/&lt;secret&gt; path route and keep its redaction ([c82268e](https://github.com/MarcelRoozekrans/Angelia.NET/commit/c82268e419763c96a416cab40694c3de2e85ca54)), refs [#27](https://github.com/MarcelRoozekrans/Angelia.NET/issues/27)
+* store the token subject of a post in sender_sub ([87bd211](https://github.com/MarcelRoozekrans/Angelia.NET/commit/87bd2115b18aac93ec1c12b8cca4bebb79d83e69)), refs [#28](https://github.com/MarcelRoozekrans/Angelia.NET/issues/28)
+
 ## 0.1.0 (2026-12-22)
 
 
