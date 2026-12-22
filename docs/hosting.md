@@ -47,7 +47,7 @@ MCP clients connect to `https://<host>/mcp`. A request without valid credentials
 
 A request is let through with either:
 
-* `Authorization: Bearer <access token>`, a token from the authorization server. Its signature must verify against a key from the issuer's JWKS, with an asymmetric algorithm; its `iss` must equal `Angelia__OAuth__Authority`, its `aud` must contain `Angelia__OAuth__Resource`, `exp` and `nbf` must hold with 30 seconds of clock skew, and `groups` must contain `Angelia__OAuth__RequiredGroup`. The keys are cached; an unknown `kid` fetches them again, at most once a minute, so a key rotation needs no restart. When the authorization server cannot be reached, tokens get 401 and the secret still works.
+* `Authorization: Bearer <access token>`, a token from the authorization server. Its signature must verify against a key from the issuer's JWKS, with an asymmetric algorithm; its `iss` must equal `Angelia__OAuth__Authority`, its `aud` must contain `Angelia__OAuth__Resource`, `exp` and `nbf` must hold with 30 seconds of clock skew, and `groups` must contain `Angelia__OAuth__RequiredGroup`. The keys are cached; an unknown `kid` fetches them again, at most once a minute, so a key rotation needs no restart. When the keys cannot be obtained, tokens get 401 and the secret still works. Keys already fetched keep validating while the authorization server is down, so a token issued before the outage works until it expires.
 * `Authorization: Bearer <secret>`, the shared secret, when it is configured.
 
 The path form `https://<host>/mcp/<secret>` of 0.1 is removed: it gets 401, also with the right secret.
