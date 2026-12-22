@@ -46,7 +46,7 @@ MCP clients reach Angelia.NET with an OAuth access token from the home lab's Key
 
 * `Authorization: Bearer <secret>` stays, for clients without a browser login: the CI smoke test and scripts. A bearer value that matches the secret, compared as now in constant time, is accepted; any other bearer value is validated as a token.
 * The secret becomes optional. The server starts with OAuth configured, the secret configured, or both, and refuses to start with neither. It also refuses to start when the OAuth settings are only partly there (fail closed, ADR-231).
-* The path form `/mcp/<secret>` is removed in the release that ships OAuth. After that deploy, Marcel reconnects the claude.ai connector to `https://<host>/mcp` with OAuth. A request to `/mcp/<anything>` then gets 401 like any other unauthenticated request, and the secret redaction of the `/mcp/<secret>` segment goes with the route.
+* The path form `/mcp/<secret>` is removed in the release that ships OAuth. After that deploy, Marcel reconnects the claude.ai connector to `https://<host>/mcp` with OAuth. A request to `/mcp/<anything>` then gets 401 like any other unauthenticated request. The redaction of the segment after `/mcp` in logs and the request span stays: a client that was not reconfigured keeps sending the secret in the path, and that secret is still valid in the header. Once the claude.ai connector uses OAuth, Marcel rotates the secret, because it has been in a URL.
 
 ### How each client gets a token
 
@@ -114,7 +114,7 @@ ADR-262 puts what a product offers to the outside into `docs/contract/`. The Pro
  4. A token gets 401 when its signature does not verify, its algorithm is `none` or HMAC, its issuer differs, its audience lacks the resource, or it has expired. A valid token without the required group gets 403. Integration tests cover each case with tokens signed by a test key served from an in-process JWKS endpoint, so CI needs no Keycloak.
  5. A new signing key in the JWKS is picked up without a restart.
  6. `Authorization: Bearer <secret>` still works when the secret is configured. The server refuses to start with neither OAuth nor a secret configured, or with OAuth only partly configured.
- 7. `/mcp/<secret>` gets 401, also with the correct secret.
+ 7. `/mcp/<secret>` gets 401, also with the correct secret, and the segment after `/mcp` stays redacted in logs and the request span. A test checks that a request to the removed route does not put the secret in an exported span.
  8. A post made with a token stores the token's `sub` in `sender_sub`; a post made with the secret stores null. The tool output is unchanged.
  9. Tokens and the secret appear in no log, trace or error response.
 10. The Protected Resource Metadata is generated into `docs/contract/` and CI fails when it is stale.
