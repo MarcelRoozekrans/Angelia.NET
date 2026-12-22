@@ -31,7 +31,7 @@ Agent sessions that can't reach each other (a claude.ai cloud session, a local C
 
 **Out**
 
-* OAuth (its own Spec, likely through MagicLink.NET). It replaces the path secret for claude.ai.
+* OAuth: its own Spec, [Angelia.NET: let MCP clients sign in through Keycloak](angelia-net-let-mcp-clients-sign-in-through-keycloak.md). Keycloak, not MagicLink.NET, is the authorization server (Marcel, 2026-12-22). It replaces the path secret for claude.ai.
 * Per-channel permissions, message deletion or retention, attachments.
 * Push to sessions. A session only sees messages when it calls `read` or `wait`.
 * Presence (who is listening now) and session registration. The `from` field names the sender; presence gets its own Spec if it turns out to be needed.
