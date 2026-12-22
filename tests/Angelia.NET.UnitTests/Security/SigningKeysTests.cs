@@ -41,4 +41,20 @@ public sealed class SigningKeysTests
     [InlineData("""{"kid":"\uD800"}""")]
     public void Gives_null_for_a_header_without_a_readable_kid(string header) =>
         Assert.Null(SigningKeys.KidOf(Segment(header) + ".p.s"));
+
+    [Fact]
+    public void Reads_a_header_segment_of_up_to_4096_characters()
+    {
+        // 3072 bytes encode to exactly 4096 characters; 3073 bytes to 4098 once the padding is trimmed.
+        static string Header(int bytes)
+        {
+            const string prefix = """{"kid":"k","x":" """;
+            var json = prefix.TrimEnd() + new string('a', bytes - prefix.TrimEnd().Length - 2) + "\"}";
+            return Segment(json);
+        }
+
+        Assert.Equal(4096, Header(3072).Length);
+        Assert.Equal("k", SigningKeys.KidOf(Header(3072) + ".p.s"));
+        Assert.Null(SigningKeys.KidOf(Header(3073) + ".p.s"));
+    }
 }

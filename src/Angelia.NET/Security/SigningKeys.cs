@@ -12,11 +12,13 @@ namespace Angelia.NET.Security;
 ///   <item><description>at most one fetch per <see cref="AccessTokens.RefreshInterval"/>, failed fetches included, and
 ///   only one at a time; callers that arrive during a fetch wait for it;</description></item>
 ///   <item><description>a token with an unknown <c>kid</c> asks for a fetch, so a key rotation needs no restart;</description></item>
-///   <item><description>keys older than <see cref="MaxAge"/> are fetched again on the next token, so a key the
-///   authorization server withdraws stops being trusted within minutes;</description></item>
-///   <item><description>a failed fetch keeps the keys there are, so tokens issued before an outage keep validating
-///   offline, but only until <see cref="HardLimit"/> after the last successful fetch; without keys every token
-///   gets 401 (fail closed). A fetch that yields no usable key counts as failed.</description></item>
+///   <item><description>keys older than <see cref="MaxAge"/> are fetched again on the next token. The JWKS the
+///   authorization server serves is authoritative, an empty one too, so a withdrawn key, or every key at
+///   once, stops being trusted within minutes while the server is reachable;</description></item>
+///   <item><description>a failed fetch, meaning a network error, a status other than success or a response that is
+///   not a JWKS, keeps the keys there are. Tokens issued before an outage then keep validating offline until
+///   they expire or until <see cref="HardLimit"/> after the last successful fetch, whichever comes first.
+///   Without keys every token gets 401 (fail closed).</description></item>
 /// </list>
 /// </summary>
 public sealed class SigningKeys
@@ -32,7 +34,8 @@ public sealed class SigningKeys
 
     /// <summary>
     /// How long after the last successful fetch the keys are trusted at all. Well past an access
-    /// token's lifetime, so an outage ends no token issued before it.
+    /// token's lifetime, so an outage that starts soon after a fetch ends no token issued before it;
+    /// one that starts later can, when this limit comes before the token's expiry.
     /// </summary>
     public static readonly TimeSpan HardLimit = TimeSpan.FromHours(1);
 
@@ -146,11 +149,9 @@ public sealed class SigningKeys
             var client = _http.CreateClient(HttpClientName);
             var jwksUri = await JwksUriAsync(client, timeout.Token).ConfigureAwait(false);
             var json = await client.GetStringAsync(jwksUri, timeout.Token).ConfigureAwait(false);
+            // A JWKS that parses is the issuer's answer, also when it holds no usable key: it then
+            // withdrew them all. Only a response that is not a JWKS counts as a failed fetch.
             var keys = new JsonWebKeySet(json).GetSigningKeys().ToArray();
-            if (keys.Length == 0)
-            {
-                throw new InvalidDataException("The JWKS holds no usable signing key.");
-            }
 
             var kids = keys.Select(k => k.KeyId).OfType<string>().ToHashSet(StringComparer.Ordinal);
             Volatile.Write(ref _current, new Snapshot(keys, kids, _time.GetTimestamp()));

@@ -161,13 +161,35 @@ public sealed class AuthorizationServerTests(AngeliaFactory factory) : IClassFix
     }
 
     [Fact]
-    public async Task A_jwks_without_usable_keys_keeps_the_keys_there_are()
+    public async Task An_empty_jwks_withdraws_every_key()
     {
         var time = new ManualTime();
         await using var host = WithClock(time);
         using var http = host.CreateClient();
         using var warm = await http.SendInitializeAsync("/mcp", factory.Identity.CreateToken());
         factory.Identity.ServeEmptyJwks = true;
+        try
+        {
+            time.Advance(TimeSpan.FromMinutes(6));
+            using var withdrawn = await http.SendInitializeAsync("/mcp", factory.Identity.CreateToken());
+
+            Assert.Equal(HttpStatusCode.OK, warm.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, withdrawn.StatusCode);
+        }
+        finally
+        {
+            factory.Identity.ServeEmptyJwks = false;
+        }
+    }
+
+    [Fact]
+    public async Task A_response_that_is_not_a_jwks_keeps_the_keys_there_are()
+    {
+        var time = new ManualTime();
+        await using var host = WithClock(time);
+        using var http = host.CreateClient();
+        using var warm = await http.SendInitializeAsync("/mcp", factory.Identity.CreateToken());
+        factory.Identity.ServeInvalidJwks = true;
         try
         {
             time.Advance(TimeSpan.FromMinutes(6));
@@ -178,7 +200,7 @@ public sealed class AuthorizationServerTests(AngeliaFactory factory) : IClassFix
         }
         finally
         {
-            factory.Identity.ServeEmptyJwks = false;
+            factory.Identity.ServeInvalidJwks = false;
         }
     }
 
