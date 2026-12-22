@@ -155,12 +155,12 @@ jobs:
             if [ "$(docker inspect -f '{{.State.Running}}' angelia)" != "true" ]; then
               echo "The container exited during startup." >&2; exit 1
             fi
-            if curl -sf http://localhost:8080/healthz > /dev/null; then
-              echo "The container answers."; exit 0
+            if curl -sf http://localhost:8080/readyz > /dev/null; then
+              echo "The container is ready."; exit 0
             fi
             sleep 1
           done
-          echo "The container did not answer within 60 seconds." >&2
+          echo "The container was not ready within 60 seconds." >&2
           exit 1
 
       - name: Run the smoke test against the container

@@ -2,6 +2,9 @@ using Angelia.NET.Common;
 using Angelia.NET.Mcp;
 using Angelia.NET.Persistence;
 using Angelia.NET.Security;
+using System.Data.Async;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
@@ -16,7 +19,14 @@ var connectionString = Storage.GetConnectionString(builder.Configuration);
 // whatever the configuration says. SharedSecretGate rewrites the path before anything else logs it.
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 
-builder.Services.AddHealthChecks();
+// Readiness checks PostgreSQL; see DatabaseHealthCheck. The factory runs in the scope of each
+// health-check run, so the check gets the scoped connection, with no reflection.
+builder.Services.AddHealthChecks().Add(new HealthCheckRegistration(
+    DatabaseHealthCheck.Name,
+    static services => new DatabaseHealthCheck(services.GetRequiredService<IAsyncDbConnection>()),
+    HealthStatus.Unhealthy,
+    [DatabaseHealthCheck.ReadyTag],
+    DatabaseHealthCheck.Timeout));
 builder.Services.AddAngelia();
 builder.Services.AddStorage(connectionString);
 builder.Services.AddAngeliaMcpServer(McpTools.All);
@@ -82,8 +92,13 @@ app.UseRouting();
 
 app.MapMcp("/mcp");
 
-// Health check, for liveness and readiness probes.
-app.MapHealthChecks("/healthz");
+// Liveness: the process answers; no check runs, so a database outage does not get the server
+// restarted. Readiness: PostgreSQL answers too. Both are open and return only the status.
+app.MapHealthChecks("/healthz", new HealthCheckOptions { Predicate = static _ => false });
+app.MapHealthChecks("/readyz", new HealthCheckOptions
+{
+    Predicate = static check => check.Tags.Contains(DatabaseHealthCheck.ReadyTag),
+});
 
 await app.RunAsync().ConfigureAwait(false);
 
