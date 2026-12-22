@@ -56,9 +56,9 @@ Each client type gets its own pre-registered public client in Keycloak: authoriz
 | --- | --- | --- | --- |
 | claude.ai custom connector | `angelia-claude-ai` | URL `https://<host>/mcp`, client id under Advanced settings | claude.ai's MCP OAuth callback |
 | Claude Code | `angelia-claude-code` | `claude mcp add --transport http --client-id angelia-claude-code --callback-port <port> angelia https://<host>/mcp` | `http://localhost:<port>/callback` |
-| opencode | `angelia-opencode` | remote MCP server with `oauth.clientId` set to `angelia-opencode` and an explicit `oauth.callbackPort` | `http://127.0.0.1:<port>/mcp/oauth/callback` |
+| opencode | `angelia-opencode` | remote MCP server with `oauth.clientId` set to `angelia-opencode`; its redirect URI is opencode's default or the one set in `oauth.redirectUri` | `http://127.0.0.1:19876/mcp/oauth/callback` by default |
 
-Claude Code and opencode both get a fixed callback port in their configuration, because some versions otherwise pick a free port at random and Keycloak only accepts an exact match. The port and the callback paths are checked against the client versions in use while building, then written into the Keycloak config and `docs/hosting.md`; a wildcard redirect URI is not allowed.
+Claude Code and opencode both get a fixed redirect URI, because some versions otherwise pick a free port at random and Keycloak only accepts an exact match. Claude Code fixes the host and path of its callback and takes the port from `--callback-port`. opencode has no callback port setting: it uses `oauth.redirectUri`, and without it `http://127.0.0.1:19876/mcp/oauth/callback`. The redirect URIs were checked against the clients' docs and source on 2026-12-22, then written into the Keycloak config and `docs/hosting.md`; a wildcard redirect URI is not allowed.
 
 The pre-registered clients have `angelia` and `offline_access` as default scopes. With an offline token a connector keeps working as long as it is used at least once in Keycloak's offline session idle time (30 days by default), not just for the 24-hour SSO session. Marcel can revoke an offline session in Keycloak at any time.
 
@@ -121,7 +121,7 @@ ADR-262 puts what a product offers to the outside into `docs/contract/`. The Pro
 11. The server still builds and ships as Native AOT with no AOT or trimming warnings (ADR-222).
 12. After the deploy, a claude.ai custom connector set to `https://<host>/mcp` with client id `angelia-claude-ai` signs in through Keycloak and can call all four tools.
 13. After the deploy, Claude Code added with `--client-id angelia-claude-code` signs in through Keycloak and can call all four tools.
-14. After the deploy, an opencode session with `oauth.clientId` set to `angelia-opencode` and a fixed callback port signs in through Keycloak and can call all four tools.
+14. After the deploy, an opencode session with `oauth.clientId` set to `angelia-opencode` and opencode's default redirect URI, or the one in `oauth.redirectUri`, signs in through Keycloak and can call all four tools.
 15. A connector that is used at least once every 30 days keeps working without a new sign-in.
 
 Criteria 12 to 15 are checked by hand after the deploy, not in CI.

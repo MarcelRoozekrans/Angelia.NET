@@ -100,6 +100,11 @@ jobs:
   container-image:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # Example OAuth settings, so the smoke test checks the metadata and the challenge. No token is
+    # validated, so the authorization server need not exist.
+    env:
+      ANGELIA_AUTHORITY: https://auth.example/realms/example
+      ANGELIA_RESOURCE: https://angelia.example/mcp
 
     services:
       postgres:
@@ -140,6 +145,11 @@ jobs:
           fi
           grep -q 'Neither OAuth nor a shared secret is configured' no-access.log
           echo "The container refuses to start with neither OAuth nor a secret."
+          if docker run --rm -e Angelia__OAuth__Authority=https://auth.example/realms/example angelia-net:ci > partial.log 2>&1; then
+            echo "The container started with the OAuth settings only partly set." >&2; exit 1
+          fi
+          grep -q 'only partly configured' partial.log
+          echo "The container refuses to start with the OAuth settings only partly set."
 
       - name: Start the container
         run: |
@@ -149,6 +159,9 @@ jobs:
           docker run -d --name angelia --network host \
             -e ASPNETCORE_HTTP_PORTS=8080 \
             -e "Angelia__Secret=$secret" \
+            -e "Angelia__OAuth__Authority=$ANGELIA_AUTHORITY" \
+            -e "Angelia__OAuth__Resource=$ANGELIA_RESOURCE" \
+            -e Angelia__OAuth__RequiredGroup=angelia-users \
             -e "ConnectionStrings__Postgres=Host=localhost;Port=5432;Username=angelia;Password=angelia;Database=angelia" \
             angelia-net:ci
           for i in $(seq 1 60); do
