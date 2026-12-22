@@ -38,7 +38,7 @@ public static class McpServerSetup
 
                     var scope = request.Services
                         ?? throw new InvalidOperationException("The MCP request carries no service provider.");
-                    return tool.Invoke(scope, request.Params?.Arguments, cancellationToken);
+                    return tool.Invoke(scope, request.Params?.Arguments, ToolCaller.From(request.User), cancellationToken);
                 };
             })
             // Stateless: every request stands alone, so a client keeps working after the
