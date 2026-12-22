@@ -189,16 +189,16 @@ public sealed class AccessTokenTests(AngeliaFactory factory) : IClassFixture<Ang
         switch (flaw)
         {
             case "a wrong signature":
-            {
-                using var other = RSA.Create(2048);
-                return TestIdentityProvider.Sign(claims, identity.Current.Kid, other);
-            }
+                {
+                    using var other = RSA.Create(2048);
+                    return TestIdentityProvider.Sign(claims, identity.Current.Kid, other);
+                }
 
             case "an unknown key":
-            {
-                using var other = RSA.Create(2048);
-                return TestIdentityProvider.Sign(claims, "unknown-kid", other);
-            }
+                {
+                    using var other = RSA.Create(2048);
+                    return TestIdentityProvider.Sign(claims, "unknown-kid", other);
+                }
 
             case "alg none":
                 return identity.CreateUnsignedToken();
