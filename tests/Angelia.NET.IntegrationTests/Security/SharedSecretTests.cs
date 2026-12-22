@@ -119,10 +119,14 @@ public sealed class SharedSecretTests(AngeliaFactory factory) : IClassFixture<An
 
         // The removed route with the real secret, as a client that was not reconfigured sends it.
         using var byPath = await http.SendInitializeAsync("/mcp/" + factory.Secret, null);
+        // A client that added the header but still has the old URL: refused before routing, whose
+        // Debug output would print the path.
+        using var byBoth = await http.SendInitializeAsync("/mcp/" + factory.Secret, factory.Secret);
         using var byHeader = await http.SendInitializeAsync("/mcp", factory.Secret);
         using var wrong = await http.SendInitializeAsync("/mcp/" + factory.Secret[..^1], factory.Secret[..^1]);
 
         Assert.Equal(HttpStatusCode.Unauthorized, byPath.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, byBoth.StatusCode);
         Assert.Equal(HttpStatusCode.OK, byHeader.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
         var almost = factory.Secret[..^1];

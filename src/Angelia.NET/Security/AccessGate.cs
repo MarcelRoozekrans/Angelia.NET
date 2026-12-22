@@ -7,9 +7,10 @@ namespace Angelia.NET.Security;
 /// Lets a request through only with <c>Authorization: Bearer &lt;value&gt;</c>: a value that
 /// matches the shared secret is accepted, compared in constant time; any other value is
 /// validated as an OAuth access token by <see cref="AccessTokens"/>, and must also carry the
-/// required group. The path form <c>/mcp/&lt;secret&gt;</c> of v0.1 is gone: such a request is
-/// treated like any other, so without a valid header it gets 401. <see cref="SecretRedaction"/>
-/// still keeps that path segment out of logs and traces.
+/// required group. The path form <c>/mcp/&lt;secret&gt;</c> of v0.1 is gone: any path below
+/// <c>/mcp</c> gets 401 before routing, also with a valid header, so a secret in the path never
+/// reaches routing's own logs. <see cref="SecretRedaction"/> still keeps that path segment out of
+/// the hosting logs and traces.
 /// The health checks <c>/healthz</c> and <c>/readyz</c> and, with OAuth, the Protected Resource
 /// Metadata are open. Every other request without valid credentials gets 401, with a challenge
 /// that points to the metadata when OAuth is configured; a valid token without the required
@@ -21,6 +22,7 @@ public static class AccessGate
 
     private static readonly PathString Live = new("/healthz");
     private static readonly PathString Ready = new("/readyz");
+    private static readonly PathString Mcp = new("/mcp");
 
     public static IApplicationBuilder UseAccessGate(this IApplicationBuilder app, AccessSettings access)
     {
@@ -35,6 +37,13 @@ public static class AccessGate
         if (IsOpen(request.Path, access.OAuth))
         {
             await next(context).ConfigureAwait(false);
+            return;
+        }
+
+        // The removed path form: refused whatever the header says, as the segment may be the secret.
+        if (request.Path.StartsWithSegments(Mcp, StringComparison.Ordinal, out var rest) && rest.HasValue)
+        {
+            Refuse(context, StatusCodes.Status401Unauthorized, challenge?.Missing);
             return;
         }
 
