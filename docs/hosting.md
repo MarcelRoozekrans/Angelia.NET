@@ -10,7 +10,7 @@ From the repository root:
 docker build -t angelia-net .
 ```
 
-The `Dockerfile` publishes the server as a Native AOT binary and copies it onto a chiseled base image, which has no shell or package manager. The container runs as the user `app`, without root rights, and listens on port 8080. Native AOT does not cross-compile, so build the image on a machine with the architecture it will run on. No registry publishes the image; CI builds it and smoke-tests it without pushing it.
+The `Dockerfile` publishes the server as a Native AOT binary and copies it onto a chiseled base image, which has no shell or package manager. The container runs as the user `app`, without root rights, and listens on port 8080. Native AOT does not cross-compile, so build the image on a machine with the architecture it will run on. No registry publishes the image; CI builds it and smoke-tests it without pushing it. CI covers linux/amd64, the architecture the home lab runs on; an arm64 image builds from the same `Dockerfile` on an arm64 machine but is not tested.
 
 ## Run it
 
