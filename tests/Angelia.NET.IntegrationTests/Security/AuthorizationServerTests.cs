@@ -160,6 +160,101 @@ public sealed class AuthorizationServerTests(AngeliaFactory factory) : IClassFix
         }
     }
 
+    [Fact]
+    public async Task A_jwks_without_usable_keys_keeps_the_keys_there_are()
+    {
+        var time = new ManualTime();
+        await using var host = WithClock(time);
+        using var http = host.CreateClient();
+        using var warm = await http.SendInitializeAsync("/mcp", factory.Identity.CreateToken());
+        factory.Identity.ServeEmptyJwks = true;
+        try
+        {
+            time.Advance(TimeSpan.FromMinutes(6));
+            using var known = await http.SendInitializeAsync("/mcp", factory.Identity.CreateToken());
+
+            Assert.Equal(HttpStatusCode.OK, warm.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, known.StatusCode);
+        }
+        finally
+        {
+            factory.Identity.ServeEmptyJwks = false;
+        }
+    }
+
+    [Fact]
+    public async Task A_withdrawn_key_stops_being_trusted_once_the_keys_are_due_again()
+    {
+        var time = new ManualTime();
+        await using var host = WithClock(time);
+        using var http = host.CreateClient();
+        var withdrawn = factory.Identity.Current;
+        var token = factory.Identity.CreateToken();
+        using var before = await http.SendInitializeAsync("/mcp", token);
+        factory.Identity.PublishNewKey();
+        factory.Identity.Withdraw(withdrawn.Kid);
+
+        time.Advance(TimeSpan.FromMinutes(4));
+        using var stillCached = await http.SendInitializeAsync("/mcp", token);
+        time.Advance(TimeSpan.FromMinutes(2));
+        using var after = await http.SendInitializeAsync("/mcp", token);
+
+        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, stillCached.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
+    }
+
+    [Fact]
+    public async Task Keys_are_not_trusted_an_hour_after_the_last_successful_fetch()
+    {
+        var time = new ManualTime();
+        await using var host = WithClock(time);
+        using var http = host.CreateClient();
+        using var warm = await http.SendInitializeAsync("/mcp", factory.Identity.CreateToken());
+        factory.Identity.Unreachable = true;
+        try
+        {
+            time.Advance(TimeSpan.FromMinutes(59));
+            using var within = await http.SendInitializeAsync("/mcp", factory.Identity.CreateToken());
+            time.Advance(TimeSpan.FromMinutes(2));
+            using var past = await http.SendInitializeAsync("/mcp", factory.Identity.CreateToken());
+
+            Assert.Equal(HttpStatusCode.OK, warm.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, within.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, past.StatusCode);
+        }
+        finally
+        {
+            factory.Identity.Unreachable = false;
+        }
+    }
+
+    [Fact]
+    public async Task A_rotated_key_is_picked_up_also_with_extra_space_after_bearer()
+    {
+        var time = new ManualTime();
+        await using var host = WithClock(time);
+        using var http = host.CreateClient();
+        using var warm = await http.SendInitializeAsync("/mcp", factory.Identity.CreateToken());
+        factory.Identity.PublishNewKey();
+        time.Advance(TimeSpan.FromSeconds(61));
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri("/mcp", UriKind.Relative))
+        {
+            Content = new StringContent(
+                """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}""",
+                System.Text.Encoding.UTF8,
+                "application/json"),
+        };
+        request.Headers.Accept.ParseAdd("application/json");
+        request.Headers.Accept.ParseAdd("text/event-stream");
+        request.Headers.TryAddWithoutValidation("Authorization", "Bearer  " + factory.Identity.CreateToken());
+        using var spaced = await http.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, warm.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, spaced.StatusCode);
+    }
+
     private Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> WithClock(ManualTime time) =>
         factory.WithWebHostBuilder(b => b.ConfigureServices(s => s.AddSingleton<TimeProvider>(time)));
 }

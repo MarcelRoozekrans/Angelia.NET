@@ -38,6 +38,9 @@ public sealed class TestIdentityProvider : IDisposable
     /// <summary>How many requests reached the back channel, failed ones included.</summary>
     public int Requests => Volatile.Read(ref _requests);
 
+    /// <summary>When true, the JWKS is served with no keys.</summary>
+    public bool ServeEmptyJwks { get; set; }
+
     /// <summary>When true, the back channel fails as if the authorization server were down.</summary>
     public bool Unreachable { get; set; }
 
@@ -63,6 +66,15 @@ public sealed class TestIdentityProvider : IDisposable
         }
 
         return key;
+    }
+
+    /// <summary>Takes a key out of the JWKS, as withdrawing a compromised key in Keycloak does.</summary>
+    public void Withdraw(string kid)
+    {
+        lock (_lock)
+        {
+            _published.RemoveAll(k => string.Equals(k.Kid, kid, StringComparison.Ordinal));
+        }
     }
 
     /// <summary>The claims of a token that passes every check.</summary>
@@ -138,7 +150,7 @@ public sealed class TestIdentityProvider : IDisposable
         var keys = new JsonArray();
         lock (_lock)
         {
-            foreach (var (kid, key) in _published)
+            foreach (var (kid, key) in ServeEmptyJwks ? [] : _published)
             {
                 var parameters = key.ExportParameters(includePrivateParameters: false);
                 keys.Add(new JsonObject

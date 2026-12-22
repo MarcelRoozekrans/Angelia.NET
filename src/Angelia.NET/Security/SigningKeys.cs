@@ -12,9 +12,11 @@ namespace Angelia.NET.Security;
 ///   <item><description>at most one fetch per <see cref="AccessTokens.RefreshInterval"/>, failed fetches included, and
 ///   only one at a time; callers that arrive during a fetch wait for it;</description></item>
 ///   <item><description>a token with an unknown <c>kid</c> asks for a fetch, so a key rotation needs no restart;</description></item>
-///   <item><description>keys older than <see cref="MaxAge"/> are fetched again on the next token;</description></item>
-///   <item><description>a failed fetch keeps the keys there are, so tokens keep validating offline while the
-///   authorization server is down; without any keys every token gets 401 (fail closed).</description></item>
+///   <item><description>keys older than <see cref="MaxAge"/> are fetched again on the next token, so a key the
+///   authorization server withdraws stops being trusted within minutes;</description></item>
+///   <item><description>a failed fetch keeps the keys there are, so tokens issued before an outage keep validating
+///   offline, but only until <see cref="HardLimit"/> after the last successful fetch; without keys every token
+///   gets 401 (fail closed). A fetch that yields no usable key counts as failed.</description></item>
 /// </list>
 /// </summary>
 public sealed class SigningKeys
@@ -26,7 +28,13 @@ public sealed class SigningKeys
     public static readonly TimeSpan FetchTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>How long fetched keys are used before the next token fetches them again.</summary>
-    public static readonly TimeSpan MaxAge = TimeSpan.FromHours(12);
+    public static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// How long after the last successful fetch the keys are trusted at all. Well past an access
+    /// token's lifetime, so an outage ends no token issued before it.
+    /// </summary>
+    public static readonly TimeSpan HardLimit = TimeSpan.FromHours(1);
 
     private readonly OAuthOptions _oauth;
     private readonly IHttpClientFactory _http;
@@ -47,7 +55,14 @@ public sealed class SigningKeys
     }
 
     /// <summary>The keys the JWT bearer handler checks a signature against.</summary>
-    public IReadOnlyList<SecurityKey> Keys => Volatile.Read(ref _current).Keys;
+    public IReadOnlyList<SecurityKey> Keys
+    {
+        get
+        {
+            var current = Volatile.Read(ref _current);
+            return current.FetchedAt != long.MinValue && _time.GetElapsedTime(current.FetchedAt) < HardLimit ? current.Keys : [];
+        }
+    }
 
     /// <summary>
     /// Makes sure the keys are there, current and hold <paramref name="kid"/>, fetching them when
@@ -84,9 +99,15 @@ public sealed class SigningKeys
         return fetch.WaitAsync(cancellationToken);
     }
 
-    /// <summary>The <c>kid</c> in a compact JWT's header, or null when there is none or the value is not a JWT.</summary>
+    /// <summary>
+    /// The <c>kid</c> in a compact JWT's header, ignoring surrounding white space, or null when
+    /// there is none or the value is not a JWT.
+    /// </summary>
     public static string? KidOf(ReadOnlySpan<char> token)
     {
+        // The JWT bearer handler trims the header value too, so extra spaces after "Bearer" must
+        // not change the padding below.
+        token = token.Trim();
         var end = token.IndexOf('.');
         if (end <= 0 || end > 4096)
         {
@@ -110,8 +131,9 @@ public sealed class SigningKeys
                 ? kid.GetString()
                 : null;
         }
-        catch (JsonException)
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
+            // InvalidOperationException: a kid that is not valid UTF-16, such as a lone surrogate.
             return null;
         }
     }
@@ -125,6 +147,11 @@ public sealed class SigningKeys
             var jwksUri = await JwksUriAsync(client, timeout.Token).ConfigureAwait(false);
             var json = await client.GetStringAsync(jwksUri, timeout.Token).ConfigureAwait(false);
             var keys = new JsonWebKeySet(json).GetSigningKeys().ToArray();
+            if (keys.Length == 0)
+            {
+                throw new InvalidDataException("The JWKS holds no usable signing key.");
+            }
+
             var kids = keys.Select(k => k.KeyId).OfType<string>().ToHashSet(StringComparer.Ordinal);
             Volatile.Write(ref _current, new Snapshot(keys, kids, _time.GetTimestamp()));
         }
