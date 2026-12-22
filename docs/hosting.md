@@ -35,7 +35,16 @@ The server applies its database migrations at start-up, so the database user mus
 
 ## Clients and the secret
 
-MCP clients connect to `https://<host>/mcp` and send `Authorization: Bearer <secret>`. Clients that cannot send headers, such as claude.ai custom connectors, use `https://<host>/mcp/<secret>` instead. A request without the right secret gets 401. `/healthz` is open, for the proxy's or orchestrator's health check.
+MCP clients connect to `https://<host>/mcp` and send `Authorization: Bearer <secret>`. Clients that cannot send headers, such as claude.ai custom connectors, use `https://<host>/mcp/<secret>` instead. A request without the right secret gets 401. The health checks are open, so a proxy or orchestrator needs no secret.
+
+## Health checks
+
+| Path | Healthy when | Use it for |
+|---|---|---|
+| `/healthz` | the server runs | liveness: restart the container when it fails |
+| `/readyz` | the server runs and PostgreSQL answers within 5 seconds | readiness: send no traffic while it fails |
+
+Both answer `Healthy` with 200 or `Unhealthy` with 503, and nothing else. Do not use `/readyz` as a liveness check: during a database outage the orchestrator would restart a server that is fine and only waiting for the database.
 
 ## Reverse proxy
 

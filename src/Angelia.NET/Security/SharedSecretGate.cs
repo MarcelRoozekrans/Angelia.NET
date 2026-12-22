@@ -10,13 +10,15 @@ namespace Angelia.NET.Security;
 ///   The gate then rewrites the path to <c>/mcp</c>, so routing, the endpoint and everything
 ///   after it never see the secret.</description></item>
 /// </list>
-/// Every other request gets 401, apart from <c>/healthz</c>, which reveals nothing. A secret in the
+/// Every other request gets 401, apart from the health checks <c>/healthz</c> and <c>/readyz</c>,
+/// which return only the status. A secret in the
 /// path that does not match gets 401 even with a correct header.
 /// </summary>
 public static class SharedSecretGate
 {
     private static readonly PathString Mcp = new("/mcp");
-    private static readonly PathString Health = new("/healthz");
+    private static readonly PathString Live = new("/healthz");
+    private static readonly PathString Ready = new("/readyz");
 
     public static IApplicationBuilder UseSharedSecret(this IApplicationBuilder app, SharedSecret secret) =>
         app.Use(next => context => Check(context, secret) ? next(context) : Refuse(context));
@@ -24,7 +26,7 @@ public static class SharedSecretGate
     private static bool Check(HttpContext context, SharedSecret secret)
     {
         var request = context.Request;
-        if (request.Path.Equals(Health, StringComparison.Ordinal))
+        if (request.Path.Equals(Live, StringComparison.Ordinal) || request.Path.Equals(Ready, StringComparison.Ordinal))
         {
             return true;
         }

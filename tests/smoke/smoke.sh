@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Smoke test for a running Angelia.NET server, such as the container image in CI. It speaks MCP over Streamable HTTP
-# with curl: initialize, tools/list, post and read. It also checks that a request without the secret gets 401 and that
-# the path form /mcp/<secret> is accepted.
+# with curl: initialize, tools/list, post and read. It also checks the open health checks, that a request without the
+# secret gets 401, and that the path form /mcp/<secret> is accepted.
 #
 #   ANGELIA_URL=http://localhost:8080 ANGELIA_SECRET=<secret> tests/smoke/smoke.sh
 #
@@ -27,6 +27,12 @@ rpc() {
     --data "$body")" || fail "request failed: $body"
   printf '%s\n' "$response" | sed -n 's/^data: //p' | head -n 1
 }
+
+for path in /healthz /readyz; do
+  health="$(curl -s "$url$path")" || fail "$path did not answer"
+  [ "$health" = Healthy ] || fail "$path gave '$health', not Healthy"
+done
+echo "ok: /healthz and /readyz answer without the secret"
 
 status="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$url/mcp" -H 'Content-Type: application/json' --data '{}')"
 [ "$status" = 401 ] || fail "a request without the secret got $status, not 401"
