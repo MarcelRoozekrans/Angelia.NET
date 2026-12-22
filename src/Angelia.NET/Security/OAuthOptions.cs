@@ -22,7 +22,10 @@ public sealed class OAuthOptions
     private OAuthOptions(string authority, Uri resource, string requiredGroup)
     {
         Authority = authority;
-        Resource = resource.AbsoluteUri;
+
+        // As configured, not normalised: Uri would drop an explicit default port, and the
+        // audience check compares strings.
+        Resource = resource.OriginalString;
         RequiredGroup = requiredGroup;
         ResourceMetadataPath = string.Equals(resource.AbsolutePath, "/", StringComparison.Ordinal) ? MetadataPath : MetadataPath + resource.AbsolutePath.TrimEnd('/');
         ResourceMetadataUrl = resource.GetLeftPart(UriPartial.Authority) + ResourceMetadataPath;

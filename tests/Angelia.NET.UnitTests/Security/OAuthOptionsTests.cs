@@ -33,6 +33,15 @@ public sealed class OAuthOptionsTests
         Assert.Equal("https://host.example/.well-known/oauth-protected-resource/mcp", oauth.ResourceMetadataUrl);
     }
 
+    [Fact]
+    public void The_resource_stays_as_configured_also_with_an_explicit_port()
+    {
+        var oauth = OAuthOptions.FromConfiguration(Configuration("https://auth.example/realms/r", "https://host.example:443/mcp", "g"))!;
+
+        Assert.Equal("https://host.example:443/mcp", oauth.Resource);
+        Assert.Equal("https://host.example/.well-known/oauth-protected-resource/mcp", oauth.ResourceMetadataUrl);
+    }
+
     [Theory]
     [InlineData("https://auth.example/realms/r", null, null)]
     [InlineData(null, "https://host.example/mcp", "g")]

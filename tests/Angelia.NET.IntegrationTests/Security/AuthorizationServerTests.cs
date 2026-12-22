@@ -50,6 +50,36 @@ public sealed class AuthorizationServerTests(AngeliaFactory factory) : IClassFix
     }
 
     [Fact]
+    public async Task During_an_outage_unknown_keys_try_the_authorization_server_at_most_once_a_minute()
+    {
+        await using var host = factory.WithWebHostBuilder(_ => { });
+        using var http = host.CreateClient();
+        using var warm = await http.SendInitializeAsync("/mcp", factory.Identity.CreateToken());
+        factory.Identity.Unreachable = true;
+        try
+        {
+            var requests = factory.Identity.Requests;
+            for (var i = 0; i < 5; i++)
+            {
+                using var stranger = RSA.Create(2048);
+                using var refused = await http.SendInitializeAsync(
+                    "/mcp", TestIdentityProvider.Sign(TestIdentityProvider.ValidClaims(), "outage-" + i, stranger));
+                Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+            }
+
+            using var known = await http.SendInitializeAsync("/mcp", factory.Identity.CreateToken());
+
+            Assert.Equal(HttpStatusCode.OK, warm.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, known.StatusCode);
+            Assert.InRange(factory.Identity.Requests - requests, 0, 2);
+        }
+        finally
+        {
+            factory.Identity.Unreachable = false;
+        }
+    }
+
+    [Fact]
     public async Task When_the_authorization_server_is_down_tokens_get_401_and_the_secret_and_readiness_still_work()
     {
         await using var host = factory.WithWebHostBuilder(_ => { });

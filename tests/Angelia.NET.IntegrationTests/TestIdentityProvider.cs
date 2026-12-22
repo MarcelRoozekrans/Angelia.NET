@@ -21,6 +21,7 @@ public sealed class TestIdentityProvider : IDisposable
     private readonly Lock _lock = new();
     private readonly List<(string Kid, RSA Key)> _published = [];
     private int _jwksFetches;
+    private int _requests;
 
     public TestIdentityProvider()
     {
@@ -33,6 +34,9 @@ public sealed class TestIdentityProvider : IDisposable
 
     /// <summary>How often the JWKS was fetched.</summary>
     public int JwksFetches => Volatile.Read(ref _jwksFetches);
+
+    /// <summary>How many requests reached the back channel, failed ones included.</summary>
+    public int Requests => Volatile.Read(ref _requests);
 
     /// <summary>When true, the back channel fails as if the authorization server were down.</summary>
     public bool Unreachable { get; set; }
@@ -165,6 +169,7 @@ public sealed class TestIdentityProvider : IDisposable
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Interlocked.Increment(ref provider._requests);
             if (provider.Unreachable)
             {
                 throw new HttpRequestException("The test authorization server is unreachable.");

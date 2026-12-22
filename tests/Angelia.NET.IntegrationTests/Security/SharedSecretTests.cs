@@ -8,6 +8,18 @@ namespace Angelia.NET.IntegrationTests.Security;
 public sealed class SharedSecretTests(AngeliaFactory factory) : IClassFixture<AngeliaFactory>
 {
     [Fact]
+    public async Task The_secret_is_not_also_validated_as_a_token()
+    {
+        using var http = factory.CreateClient();
+        var before = factory.Logs.Count(l => l.Message.StartsWith("Rejected an access token", StringComparison.Ordinal));
+
+        using var response = await http.SendInitializeAsync("/mcp", factory.Secret);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(before, factory.Logs.Count(l => l.Message.StartsWith("Rejected an access token", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public async Task A_bearer_header_on_mcp_is_accepted()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));

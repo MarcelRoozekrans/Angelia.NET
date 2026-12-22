@@ -22,7 +22,7 @@ When you are given one goal, such as "finish milestone v0.1", work through the i
 * It starts from the ZeroAlloc template `za-vertical-slice` (`dotnet new install ZeroAlloc.Templates`), one slice per MCP tool (product-line ADR-264).
 * Storage is PostgreSQL through ZeroAlloc.ORM with plain SQL migrations (product-line ADR-228). Tests run against a real PostgreSQL; CI provides it as a service container.
 * Native AOT is a requirement (product-line ADR-222): tool registration and JSON serialization use source generation, no runtime reflection.
-* The server refuses to start without a configured secret (product-line ADR-231).
+* The server refuses to start with neither OAuth nor a secret configured, or with OAuth only partly configured (product-line ADR-231).
 * The MCP tool list is generated into `docs/contract/` and CI fails when it is stale (product-line ADR-262).
 * Target .NET 10. Package ids, if any, are `Angelia.NET` and `Angelia.NET.*` (product-line ADR-013).
 
