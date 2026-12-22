@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Smoke test for a running Angelia.NET server, such as the container image in CI. It speaks MCP over Streamable HTTP
 # with curl: initialize, tools/list, post and read. It also checks the open health checks, that a request without the
-# secret gets 401, and that the path form /mcp/<secret> is accepted.
+# secret gets 401, and that the removed path form /mcp/<secret> gets 401 too.
 #
 #   ANGELIA_URL=http://localhost:8080 ANGELIA_SECRET=<secret> tests/smoke/smoke.sh
 #
@@ -47,13 +47,13 @@ names="$(jq -r '[.result.tools[].name] | sort | join(",")' <<< "$tools")"
 [ "$names" = list_channels,post,read,wait ] || fail "tools/list gave '$names'"
 echo "ok: tools/list"
 
-# The path form, for clients that cannot send headers. The URL holds the secret, so curl gets it from stdin, which
-# keeps it out of the process list.
+# The path form of v0.1 is removed: the secret in the path gets 401. The URL holds the secret, so curl gets it from
+# stdin, which keeps it out of the process list.
 status="$(printf 'url = "%s/mcp/%s"\n' "$url" "$secret" | curl -s -o /dev/null -w '%{http_code}' -K - -X POST \
   -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
   --data '{"jsonrpc":"2.0","id":4,"method":"tools/list"}')"
-[ "$status" = 200 ] || fail "the path form /mcp/<secret> got $status, not 200"
-echo "ok: /mcp/<secret>"
+[ "$status" = 401 ] || fail "the removed path form /mcp/<secret> got $status, not 401"
+echo "ok: /mcp/<secret> gives 401"
 
 call() {
   rpc "$(jq -cn --arg name "$1" --argjson args "$2" '{jsonrpc:"2.0",id:3,method:"tools/call",params:{name:$name,arguments:$args}}')"

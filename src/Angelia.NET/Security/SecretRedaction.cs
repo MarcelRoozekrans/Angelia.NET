@@ -1,6 +1,9 @@
 namespace Angelia.NET.Security;
 
-/// <summary>Keeps a secret given in the path, <c>/mcp/&lt;secret&gt;</c>, out of logs and traces.</summary>
+/// <summary>
+/// Keeps a secret given in the path, <c>/mcp/&lt;secret&gt;</c>, out of logs and traces. The route
+/// is gone since v0.2, but a client that was not reconfigured keeps sending the secret there.
+/// </summary>
 public static class SecretRedaction
 {
     public const string Placeholder = "/mcp/{secret}";
