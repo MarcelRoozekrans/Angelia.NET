@@ -133,13 +133,13 @@ jobs:
             echo "The image runs as '$user', not as a user without root rights." >&2; exit 1
           fi
 
-      - name: Check the image refuses to start without a secret
+      - name: Check the image refuses to start with neither OAuth nor a secret
         run: |
-          if docker run --rm angelia-net:ci > no-secret.log 2>&1; then
-            echo "The container started without a secret." >&2; exit 1
+          if docker run --rm angelia-net:ci > no-access.log 2>&1; then
+            echo "The container started with neither OAuth nor a secret." >&2; exit 1
           fi
-          grep -q 'No shared secret is configured' no-secret.log
-          echo "The container refuses to start without a secret."
+          grep -q 'Neither OAuth nor a shared secret is configured' no-access.log
+          echo "The container refuses to start with neither OAuth nor a secret."
 
       - name: Start the container
         run: |

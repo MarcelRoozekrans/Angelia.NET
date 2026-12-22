@@ -7,7 +7,7 @@ namespace Angelia.NET.UnitTests.Security;
 
 public sealed class SharedSecretTests
 {
-    private static SharedSecret Secret(string? value) =>
+    private static SharedSecret? Secret(string? value) =>
         SharedSecret.FromConfiguration(new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal) { [SharedSecret.ConfigurationKey] = value })
             .Build());
@@ -16,17 +16,13 @@ public sealed class SharedSecretTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData(" \t")]
-    public void Refuses_a_missing_or_blank_secret(string? value)
-    {
-        var error = Assert.Throws<InvalidOperationException>(() => Secret(value));
-
-        Assert.Contains("Angelia__Secret", error.Message, StringComparison.Ordinal);
-    }
+    public void A_missing_or_blank_secret_is_not_configured(string? value) =>
+        Assert.Null(Secret(value));
 
     [Fact]
     public void Matches_only_the_exact_secret()
     {
-        var secret = Secret("s3cret-ünicode");
+        var secret = Secret("s3cret-ünicode")!;
 
         Assert.True(secret.Matches("s3cret-ünicode"));
         Assert.False(secret.Matches("s3cret-unicode"));

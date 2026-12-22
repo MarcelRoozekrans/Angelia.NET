@@ -8,7 +8,9 @@ The instructions for this repo live in AGENTS.md, which other tools read too.
 
 ## Current state
 
-Milestone v0.1 is built: the four tools on PostgreSQL, the shared secret, CI, the generated contract in `docs/contract/` and the container image, which `docs/hosting.md` covers. The build, test, publish and image commands are in AGENTS.md under Commands. CI builds the image and runs `tests/smoke/smoke.sh` against it; only the release workflow pushes it, to ghcr.io, when release-please cuts a release.
+Milestone v0.1 is built and released as 0.1.0: the four tools on PostgreSQL, the shared secret, CI, the generated contract in `docs/contract/` and the container image, which `docs/hosting.md` covers. The build, test, publish and image commands are in AGENTS.md under Commands. CI builds the image and runs `tests/smoke/smoke.sh` against it; only the release workflow pushes it, to ghcr.io, when release-please cuts a release.
+
+Milestone v0.2 is next: OAuth through Keycloak, Spec `docs/specs/angelia-net-let-mcp-clients-sign-in-through-keycloak.md` (agreed). Its issues, in order: #26 resource server, #27 remove the path route, #28 `sender_sub`, #29 docs and smoke test. The Keycloak side and the deployment settings are already live, so a 0.2 release only needs its image deployed. Redirect URIs were checked on 2026-12-22; see the comment on #29, which also corrects the Spec's `oauth.callbackPort` to opencode's `oauth.redirectUri`.
 
 ## Points from the Spec that are easy to miss
 

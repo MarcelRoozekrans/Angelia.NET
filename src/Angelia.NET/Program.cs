@@ -10,13 +10,14 @@ using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Fail closed: without a shared secret the server does not start (product-line ADR-231).
-var secret = SharedSecret.FromConfiguration(builder.Configuration);
+// Fail closed: with neither OAuth nor a shared secret, or with OAuth only partly configured, the
+// server does not start (product-line ADR-231).
+var access = AccessSettings.FromConfiguration(builder.Configuration);
 var connectionString = Storage.GetConnectionString(builder.Configuration);
 
 // A claude.ai connector puts the secret in the path, /mcp/<secret>. The hosting diagnostics log
 // every request's full path at Information before any middleware runs, so they stay at Warning
-// whatever the configuration says. SharedSecretGate rewrites the path before anything else logs it.
+// whatever the configuration says. AccessGate rewrites the path before anything else logs it.
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 
 // Readiness checks PostgreSQL; see DatabaseHealthCheck. The factory runs in the scope of each
@@ -30,6 +31,10 @@ builder.Services.AddHealthChecks().Add(new HealthCheckRegistration(
 builder.Services.AddAngelia();
 builder.Services.AddStorage(connectionString);
 builder.Services.AddAngeliaMcpServer(McpTools.All);
+if (access.OAuth is { } oauth)
+{
+    builder.Services.AddAccessTokens(oauth);
+}
 
 // ---------------------------------------------------------------------------
 // OpenTelemetry: traces and metrics. Every mediator Send opens a mediator.send
@@ -48,7 +53,7 @@ builder.Services.AddOpenTelemetry()
     .WithTracing(t =>
     {
         t.SetSampler(new ParentBasedSampler(new TraceIdRatioBasedSampler(traceSampleRatio)))
-            // The request span records the path before SharedSecretGate rewrites it, so a secret in
+            // The request span records the path before AccessGate rewrites it, so a secret in
             // the path is replaced there too.
             .AddAspNetCoreInstrumentation(o => o.EnrichWithHttpRequest = static (activity, request) =>
                 activity.SetTag("url.path", SecretRedaction.RedactPath(request.Path)))
@@ -87,10 +92,14 @@ var applied = await Storage.MigrateAsync(connectionString, app.Lifetime.Applicat
 StartupLog.MigrationsApplied(app.Logger, applied);
 
 // Before routing, so the gate can turn /mcp/<secret> into /mcp before an endpoint is chosen.
-app.UseSharedSecret(secret);
+app.UseAccessGate(access);
 app.UseRouting();
 
 app.MapMcp("/mcp");
+if (access.OAuth is { } resource)
+{
+    app.MapProtectedResourceMetadata(resource);
+}
 
 // Liveness: the process answers; no check runs, so a database outage does not get the server
 // restarted. Readiness: PostgreSQL answers too. Both are open and return only the status.

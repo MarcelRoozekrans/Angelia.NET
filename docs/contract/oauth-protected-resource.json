@@ -1,0 +1,12 @@
+{
+  "resource": "https://<host>/mcp",
+  "authorization_servers": [
+    "https://<auth host>/realms/<realm>"
+  ],
+  "scopes_supported": [
+    "angelia"
+  ],
+  "bearer_methods_supported": [
+    "header"
+  ]
+}

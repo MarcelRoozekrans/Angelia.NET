@@ -1,7 +1,5 @@
 using System.Diagnostics;
 using System.Net;
-using System.Net.Http.Headers;
-using System.Text;
 using Microsoft.AspNetCore.Hosting;
 using Xunit;
 
@@ -9,8 +7,17 @@ namespace Angelia.NET.IntegrationTests.Security;
 
 public sealed class SharedSecretTests(AngeliaFactory factory) : IClassFixture<AngeliaFactory>
 {
-    private const string Initialize =
-        """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}""";
+    [Fact]
+    public async Task The_secret_is_not_also_validated_as_a_token()
+    {
+        using var http = factory.CreateClient();
+        var before = factory.Logs.Count(l => l.Message.StartsWith("Rejected an access token", StringComparison.Ordinal));
+
+        using var response = await http.SendInitializeAsync("/mcp", factory.Secret);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(before, factory.Logs.Count(l => l.Message.StartsWith("Rejected an access token", StringComparison.Ordinal)));
+    }
 
     [Fact]
     public async Task A_bearer_header_on_mcp_is_accepted()
@@ -50,7 +57,7 @@ public sealed class SharedSecretTests(AngeliaFactory factory) : IClassFixture<An
     {
         using var http = factory.CreateClient();
 
-        using var response = await SendInitializeAsync(http, path, bearer);
+        using var response = await http.SendInitializeAsync(path, bearer);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -60,7 +67,7 @@ public sealed class SharedSecretTests(AngeliaFactory factory) : IClassFixture<An
     {
         using var http = factory.CreateClient();
 
-        using var response = await SendInitializeAsync(http, "/mcp/wrong", factory.Secret);
+        using var response = await http.SendInitializeAsync("/mcp/wrong", factory.Secret);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -70,8 +77,8 @@ public sealed class SharedSecretTests(AngeliaFactory factory) : IClassFixture<An
     {
         using var http = factory.CreateClient();
 
-        using var upper = await SendInitializeAsync(http, "/mcp", factory.Secret.ToUpperInvariant());
-        using var longer = await SendInitializeAsync(http, "/mcp/" + factory.Secret + "x", null);
+        using var upper = await http.SendInitializeAsync("/mcp", factory.Secret.ToUpperInvariant());
+        using var longer = await http.SendInitializeAsync("/mcp/" + factory.Secret + "x", null);
 
         Assert.Equal(HttpStatusCode.Unauthorized, upper.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, longer.StatusCode);
@@ -115,9 +122,9 @@ public sealed class SharedSecretTests(AngeliaFactory factory) : IClassFixture<An
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var http = verbose.CreateClient();
 
-        using var byPath = await SendInitializeAsync(http, "/mcp/" + factory.Secret, null);
-        using var byHeader = await SendInitializeAsync(http, "/mcp", factory.Secret);
-        using var wrong = await SendInitializeAsync(http, "/mcp/" + factory.Secret[..^1], factory.Secret[..^1]);
+        using var byPath = await http.SendInitializeAsync("/mcp/" + factory.Secret, null);
+        using var byHeader = await http.SendInitializeAsync("/mcp", factory.Secret);
+        using var wrong = await http.SendInitializeAsync("/mcp/" + factory.Secret[..^1], factory.Secret[..^1]);
 
         Assert.Equal(HttpStatusCode.OK, byPath.StatusCode);
         Assert.Equal(HttpStatusCode.OK, byHeader.StatusCode);
@@ -132,21 +139,5 @@ public sealed class SharedSecretTests(AngeliaFactory factory) : IClassFixture<An
                 s.DisplayName.Contains(almost, StringComparison.Ordinal) ||
                 s.TagObjects.Any(t => t.Value?.ToString()?.Contains(almost, StringComparison.Ordinal) == true));
         }
-    }
-
-    private static async Task<HttpResponseMessage> SendInitializeAsync(HttpClient http, string path, string? bearer)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(path, UriKind.Relative))
-        {
-            Content = new StringContent(Initialize, Encoding.UTF8, "application/json"),
-        };
-        request.Headers.Accept.ParseAdd("application/json");
-        request.Headers.Accept.ParseAdd("text/event-stream");
-        if (bearer is not null)
-        {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
-        }
-
-        return await http.SendAsync(request);
     }
 }
