@@ -8,7 +8,7 @@ The instructions for this repo live in AGENTS.md, which other tools read too.
 
 ## Current state
 
-Milestone v0.1 is built: the four tools on PostgreSQL, the shared secret, CI, the generated contract in `docs/contract/` and the container image, which `docs/hosting.md` covers. The build, test, publish and image commands are in AGENTS.md under Commands. CI builds the image and runs `tests/smoke/smoke.sh` against it, but never pushes it.
+Milestone v0.1 is built: the four tools on PostgreSQL, the shared secret, CI, the generated contract in `docs/contract/` and the container image, which `docs/hosting.md` covers. The build, test, publish and image commands are in AGENTS.md under Commands. CI builds the image and runs `tests/smoke/smoke.sh` against it; only the release workflow pushes it, to ghcr.io, when release-please cuts a release.
 
 ## Points from the Spec that are easy to miss
 
