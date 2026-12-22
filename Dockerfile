@@ -6,8 +6,8 @@
 # It builds for the platform it runs on. Native AOT does not cross-compile between linux/amd64 and linux/arm64, so each
 # image is built on a machine of its own architecture.
 #
-# Every setting comes from environment variables; see docs/hosting.md. CI builds and smoke-tests the image but never
-# pushes it.
+# Every setting comes from environment variables; see docs/hosting.md. CI builds and smoke-tests the image on every pull
+# request; the release workflow publishes it as ghcr.io/marcelroozekrans/angelia.net:<version>.
 
 # The SDK that global.json pins. The build and runtime images share one Ubuntu release, so the binary links against
 # the same glibc it runs on.

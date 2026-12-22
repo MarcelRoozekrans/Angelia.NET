@@ -1,10 +1,19 @@
 name: Release Please
 
-# Keeps the changelog and the version in a release pull request. It never publishes a package
-# or an image: there is no publish job, and nothing here logs in to a registry.
+# Keeps the changelog and the version in a release pull request. When a release is cut, it
+# publishes the container image to ghcr.io/marcelroozekrans/angelia.net:<version>, which the
+# home lab deploys. No NuGet package is published: Angelia.NET is an app.
 on:
   push:
     branches: [main]
+  # Publishes the image of an existing release, such as one cut before this job existed. It
+  # never moves or creates a tag.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version of an existing release to publish the image of, without the v, such as 0.1.0"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -13,6 +22,10 @@ permissions:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      version: ${{ steps.release.outputs.version }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     # Write access is for the GITHUB_TOKEN fallback below; with the release bot token,
     # release-please acts as the App instead.
     permissions:
@@ -75,3 +88,74 @@ jobs:
           echo "::error::$releasable releasable commit(s) exist since $since but release-please produced no release PR. A commit it could not parse is dropped from the changelog while this job still succeeds. Check the Release Please step log for 'commit could not be parsed'."
           git log "$range" --format='  %h %s' | grep -E '(feat|fix)' || true
           exit 1
+
+  # Builds the image from the release tag and pushes ghcr.io/marcelroozekrans/angelia.net:<version>.
+  # linux/amd64 only: the home lab runs on amd64, and Native AOT does not cross-compile. There is no
+  # latest tag; the home lab pins the version by digest. GITHUB_TOKEN with packages: write logs in.
+  publish-image:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/marcelroozekrans/angelia.net
+      VERSION: ${{ needs.release-please.outputs.version || inputs.version }}
+      TAG: ${{ needs.release-please.outputs.tag_name || format('v{0}', inputs.version) }}
+    steps:
+      # The qualified ref fails the checkout when the tag does not exist, so a dispatch with a
+      # mistyped version publishes nothing.
+      - name: Checkout the release tag
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Log in to GHCR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      # A published version is never replaced: the home lab pins its digest. A denied or unknown
+      # read counts as absent, since the package does not exist before the first push; any other
+      # error stops the run rather than risk an overwrite.
+      - name: Refuse to overwrite a published version
+        run: |
+          if out=$(docker buildx imagetools inspect "$IMAGE:$VERSION" 2>&1); then
+            echo "::error::$IMAGE:$VERSION already exists and is not replaced." >&2
+            exit 1
+          fi
+          if ! grep -qiE 'not found|manifest unknown|name unknown|denied|403 Forbidden' <<<"$out"; then
+            echo "::error::Could not tell whether $IMAGE:$VERSION exists: $out" >&2
+            exit 1
+          fi
+          echo "$IMAGE:$VERSION does not exist yet."
+
+      # org.opencontainers.image.source links the GHCR package to this repository.
+      - name: Build the image
+        run: |
+          set -o pipefail
+          docker build --progress plain -t "$IMAGE:$VERSION" \
+            --label org.opencontainers.image.source=https://github.com/MarcelRoozekrans/Angelia.NET \
+            --label org.opencontainers.image.version="$VERSION" \
+            --label org.opencontainers.image.revision="$(git rev-parse HEAD)" \
+            --label org.opencontainers.image.licenses=MIT \
+            --label org.opencontainers.image.title=Angelia.NET \
+            --label org.opencontainers.image.description="An MCP server that works as a mailbox for agent sessions." \
+            . 2>&1 | tee build.log
+          if grep -E '(warning|error) (IL|CS|AOT)[0-9]+' build.log; then
+            echo "::error::The Native AOT publish in the image reported AOT, trimming or compiler warnings." >&2
+            exit 1
+          fi
+
+      - name: Push the image
+        run: |
+          docker push "$IMAGE:$VERSION"
+          digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
+          echo "Published $IMAGE:$VERSION@$digest" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io
