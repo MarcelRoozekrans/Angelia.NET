@@ -47,7 +47,7 @@ Agent sessions that can't reach each other (a claude.ai cloud session, a local C
  4. A `post` made between a `wait`'s check and its sleep is not missed.
  5. `list_channels()` returns each channel with its last id and message count.
  6. Messages are still there after a server restart.
- 7. The server refuses to start when no secret is configured (fail closed, ADR-231). A request gets 401 unless it carries `Authorization: Bearer <secret>` or calls `/mcp/<secret>`; a wrong secret in the header or the path also gets 401.
+ 7. The server refuses to start when no secret is configured (fail closed, ADR-231). A request gets 401 unless it carries `Authorization: Bearer <secret>` or calls `/mcp/<secret>`; a wrong secret in the header or the path also gets 401. The one exception is `/healthz`, which answers only Healthy or Unhealthy without the secret, so a reverse proxy or orchestrator can run its health check without knowing it (Marcel, 2026-12-22).
  8. A Claude Code session and a second MCP client can hold a back-and-forth conversation on one channel, using `wait` to listen.
  9. A claude.ai custom connector set to `https://<host>/mcp/<secret>` can call all four tools.
 10. An opencode session, configured as a remote MCP server with the bearer header, can call all four tools.
