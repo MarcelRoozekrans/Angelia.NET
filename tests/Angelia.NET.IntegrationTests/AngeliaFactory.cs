@@ -1,5 +1,4 @@
 using Angelia.NET.Security;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -71,9 +70,8 @@ public class AngeliaFactory : WebApplicationFactory<Program>, IAsyncLifetime
         {
             services.AddSingleton<ILoggerProvider>(Logs);
 
-            // Configure, not PostConfigure: the handler's own post-configure step builds the
-            // back channel from this handler.
-            services.Configure<JwtBearerOptions>(AccessTokens.Scheme, o => o.BackchannelHttpHandler = Identity.Handler);
+            // The signing keys come from the in-memory authorization server.
+            services.AddHttpClient(SigningKeys.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => Identity.Handler);
         });
     }
 

@@ -73,6 +73,8 @@ public static class AccessGate
             return;
         }
 
+        await context.RequestServices.GetRequiredService<SigningKeys>()
+            .EnsureAsync(SigningKeys.KidOf(bearer), context.RequestAborted).ConfigureAwait(false);
         var result = await context.AuthenticateAsync(AccessTokens.Scheme).ConfigureAwait(false);
         if (!result.Succeeded)
         {

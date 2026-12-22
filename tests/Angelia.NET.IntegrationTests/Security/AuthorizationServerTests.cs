@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Security.Cryptography;
 using Xunit;
@@ -13,17 +14,39 @@ public sealed class AuthorizationServerTests(AngeliaFactory factory) : IClassFix
     [Fact]
     public async Task A_new_signing_key_is_picked_up_without_a_restart()
     {
-        await using var host = factory.WithWebHostBuilder(_ => { });
+        var time = new ManualTime();
+        await using var host = WithClock(time);
         using var http = host.CreateClient();
         using var before = await http.SendInitializeAsync("/mcp", factory.Identity.CreateToken());
 
         factory.Identity.PublishNewKey();
+        time.Advance(TimeSpan.FromSeconds(61));
         var fetches = factory.Identity.JwksFetches;
         using var after = await http.SendInitializeAsync("/mcp", factory.Identity.CreateToken());
 
         Assert.Equal(HttpStatusCode.OK, before.StatusCode);
         Assert.Equal(HttpStatusCode.OK, after.StatusCode);
         Assert.Equal(1, factory.Identity.JwksFetches - fetches);
+    }
+
+    [Fact]
+    public async Task A_key_rotated_within_a_minute_of_the_last_fetch_waits_for_the_minute_to_pass()
+    {
+        var time = new ManualTime();
+        await using var host = WithClock(time);
+        using var http = host.CreateClient();
+        using var before = await http.SendInitializeAsync("/mcp", factory.Identity.CreateToken());
+
+        factory.Identity.PublishNewKey();
+        var token = factory.Identity.CreateToken();
+        time.Advance(TimeSpan.FromSeconds(30));
+        using var tooSoon = await http.SendInitializeAsync("/mcp", token);
+        time.Advance(TimeSpan.FromSeconds(31));
+        using var after = await http.SendInitializeAsync("/mcp", token);
+
+        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, tooSoon.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, after.StatusCode);
     }
 
     [Fact]
@@ -71,9 +94,9 @@ public sealed class AuthorizationServerTests(AngeliaFactory factory) : IClassFix
 
             Assert.Equal(HttpStatusCode.OK, warm.StatusCode);
             Assert.Equal(HttpStatusCode.OK, known.StatusCode);
-            // One refresh, and it fails at its first request, the OpenID configuration. Reopening the
-            // gate after a minute is covered by RefreshGateTests with a manual clock.
-            Assert.InRange(factory.Identity.Requests - requests, 0, 1);
+            // The warm-up fetch was less than a minute ago, so neither the unknown keys nor the
+            // known one reach the authorization server.
+            Assert.Equal(0, factory.Identity.Requests - requests);
         }
         finally
         {
@@ -102,4 +125,41 @@ public sealed class AuthorizationServerTests(AngeliaFactory factory) : IClassFix
             factory.Identity.Unreachable = false;
         }
     }
+
+    [Fact]
+    public async Task After_a_failed_fetch_the_next_attempt_waits_a_minute_and_known_keys_keep_working()
+    {
+        var time = new ManualTime();
+        await using var host = WithClock(time);
+        using var http = host.CreateClient();
+        using var warm = await http.SendInitializeAsync("/mcp", factory.Identity.CreateToken());
+        factory.Identity.Unreachable = true;
+        try
+        {
+            time.Advance(TimeSpan.FromSeconds(61));
+            var requests = factory.Identity.Requests;
+            using var stranger = RSA.Create(2048);
+            var unknown = TestIdentityProvider.Sign(TestIdentityProvider.ValidClaims(), "after-failure", stranger);
+
+            using var first = await http.SendInitializeAsync("/mcp", unknown);
+            var afterFailure = factory.Identity.Requests - requests;
+            time.Advance(TimeSpan.FromSeconds(2));
+            using var known = await http.SendInitializeAsync("/mcp", factory.Identity.CreateToken());
+            using var again = await http.SendInitializeAsync("/mcp", unknown);
+
+            Assert.Equal(HttpStatusCode.OK, warm.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, first.StatusCode);
+            Assert.Equal(1, afterFailure);
+            Assert.Equal(HttpStatusCode.OK, known.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, again.StatusCode);
+            Assert.Equal(1, factory.Identity.Requests - requests);
+        }
+        finally
+        {
+            factory.Identity.Unreachable = false;
+        }
+    }
+
+    private Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> WithClock(ManualTime time) =>
+        factory.WithWebHostBuilder(b => b.ConfigureServices(s => s.AddSingleton<TimeProvider>(time)));
 }

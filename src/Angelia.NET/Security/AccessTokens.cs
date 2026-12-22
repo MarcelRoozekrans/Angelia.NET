@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Angelia.NET.Security;
@@ -16,7 +15,7 @@ public static class AccessTokens
     /// <summary>The longest a clock may be off when <c>exp</c> and <c>nbf</c> are checked.</summary>
     public static readonly TimeSpan ClockSkew = TimeSpan.FromSeconds(30);
 
-    /// <summary>The soonest the JWKS is fetched again after the last fetch, also for an unknown <c>kid</c>.</summary>
+    /// <summary>The soonest the keys are fetched again after the last attempt, failed or not, also for an unknown <c>kid</c>.</summary>
     public static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(1);
 
     /// <summary>Asymmetric algorithms only: <c>none</c> and the HMAC algorithms are refused.</summary>
@@ -27,43 +26,34 @@ public static class AccessTokens
         SecurityAlgorithms.EcdsaSha256, SecurityAlgorithms.EcdsaSha384, SecurityAlgorithms.EcdsaSha512,
     ];
 
-    /// <summary>Microsoft.IdentityModel's switch for refreshing the OpenID configuration while the caller waits.</summary>
-    public const string BlockingRefreshSwitch = "Switch.Microsoft.IdentityModel.UpdateConfigAsBlocking";
-
     /// <summary>ASP.NET Core's switch that stops a sole authentication scheme from becoming the default.</summary>
     public const string SuppressAutoDefaultSchemeSwitch = "Microsoft.AspNetCore.Authentication.SuppressAutoDefaultScheme";
 
     public static IServiceCollection AddAccessTokens(this IServiceCollection services, OAuthOptions oauth)
     {
-        // By default Microsoft.IdentityModel refreshes the signing keys in the background, so the
-        // request that brings an unknown kid still fails and only the next one passes. Blocking
-        // refresh fetches the JWKS before the token is validated again, so the first token signed
-        // with a rotated key is accepted. Set before the library first reads its switches.
-        AppContext.SetSwitch(BlockingRefreshSwitch, isEnabled: true);
-
         // With one scheme, ASP.NET Core would make it the default, and the authentication middleware
         // that the host adds by itself would run it on every request, logging a shared secret as a
         // rejected token. AccessGate calls the scheme by name, so no default is needed.
         AppContext.SetSwitch(SuppressAutoDefaultSchemeSwitch, isEnabled: true);
 
-        // Before AddJwtBearer, so it runs before the handler's own post-configure step.
-        services.AddSingleton<IPostConfigureOptions<JwtBearerOptions>>(sp =>
-            new SigningKeyCache.Installer(oauth, sp.GetService<TimeProvider>() ?? TimeProvider.System));
+        services.AddHttpClient(SigningKeys.HttpClientName);
+        services.AddSingleton(sp => new SigningKeys(
+            oauth,
+            sp.GetRequiredService<IHttpClientFactory>(),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System,
+            sp.GetRequiredService<ILogger<SigningKeys>>()));
 
-        services.AddAuthentication().AddJwtBearer(Scheme, options =>
+        services.AddAuthentication().AddJwtBearer(Scheme, _ => { });
+
+        // No Authority and no metadata address: the handler builds no configuration manager of its
+        // own. SigningKeys owns fetching and caching the keys, and AccessGate makes sure they are
+        // current before the handler validates.
+        services.AddOptions<JwtBearerOptions>(Scheme).Configure<SigningKeys>((options, keys) =>
         {
-            // The signing keys come from the JWKS that the issuer's OpenID configuration names.
-            options.Authority = oauth.Authority;
-            options.RequireHttpsMetadata = true;
             options.MapInboundClaims = false;
             options.SaveToken = false;
             options.IncludeErrorDetails = false;
-
-            // A key rotation needs no restart: an unknown kid fetches the JWKS again, at most once a
-            // minute, which SigningKeyCache enforces.
-            options.RefreshOnIssuerKeyNotFound = true;
-
-            options.TokenValidationParameters = ValidationParameters(oauth);
+            options.TokenValidationParameters = ValidationParameters(oauth, keys);
 
             // A failed validation is logged with its reason only, never with the token.
             options.Events = new JwtBearerEvents
@@ -81,9 +71,10 @@ public static class AccessTokens
         return services;
     }
 
-    private static TokenValidationParameters ValidationParameters(OAuthOptions oauth) =>
+    private static TokenValidationParameters ValidationParameters(OAuthOptions oauth, SigningKeys keys) =>
         new()
         {
+            IssuerSigningKeyResolver = (_, _, _, _) => keys.Keys,
             ValidateIssuer = true,
             ValidIssuer = oauth.Authority,
             IssuerValidator = (issuer, _, _) => string.Equals(issuer, oauth.Authority, StringComparison.Ordinal)
