@@ -15,9 +15,9 @@ var builder = WebApplication.CreateBuilder(args);
 var access = AccessSettings.FromConfiguration(builder.Configuration);
 var connectionString = Storage.GetConnectionString(builder.Configuration);
 
-// A claude.ai connector puts the secret in the path, /mcp/<secret>. The hosting diagnostics log
-// every request's full path at Information before any middleware runs, so they stay at Warning
-// whatever the configuration says. AccessGate rewrites the path before anything else logs it.
+// v0.1 took the secret in the path, /mcp/<secret>, and a client that was not reconfigured still
+// sends it there. The hosting diagnostics log every request's full path at Information before any
+// middleware runs, so they stay at Warning whatever the configuration says.
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 
 // Readiness checks PostgreSQL; see DatabaseHealthCheck. The factory runs in the scope of each
@@ -53,7 +53,7 @@ builder.Services.AddOpenTelemetry()
     .WithTracing(t =>
     {
         t.SetSampler(new ParentBasedSampler(new TraceIdRatioBasedSampler(traceSampleRatio)))
-            // The request span records the path before AccessGate rewrites it, so a secret in
+            // The request span records the path, so a secret that an old client still puts in
             // the path is replaced there too.
             .AddAspNetCoreInstrumentation(o => o.EnrichWithHttpRequest = static (activity, request) =>
                 activity.SetTag("url.path", SecretRedaction.RedactPath(request.Path)))
@@ -91,7 +91,7 @@ var app = builder.Build();
 var applied = await Storage.MigrateAsync(connectionString, app.Lifetime.ApplicationStopping).ConfigureAwait(false);
 StartupLog.MigrationsApplied(app.Logger, applied);
 
-// Before routing, so the gate can turn /mcp/<secret> into /mcp before an endpoint is chosen.
+// Before routing, so no endpoint runs for a request without valid credentials.
 app.UseAccessGate(access);
 app.UseRouting();
 

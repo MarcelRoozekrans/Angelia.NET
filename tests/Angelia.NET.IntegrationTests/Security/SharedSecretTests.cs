@@ -31,15 +31,20 @@ public sealed class SharedSecretTests(AngeliaFactory factory) : IClassFixture<An
     }
 
     [Fact]
-    public async Task The_secret_as_a_path_segment_without_a_header_is_accepted()
+    public async Task The_removed_path_form_gets_401_with_the_challenge_even_with_the_right_secret()
     {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var http = factory.CreateClient();
 
-        await using var client = await factory.ConnectAsync("/mcp/" + factory.Secret, bearer: null, cts.Token);
-        var id = await client.PostAsync("path-secret", "connector", "hello", cts.Token);
-        var messages = await client.ReadAsync("path-secret", 0, null, cts.Token);
+        using var bare = await http.SendInitializeAsync("/mcp/" + factory.Secret, bearer: null);
+        using var deeper = await http.SendInitializeAsync("/mcp/" + factory.Secret + "/more", bearer: null);
+        using var plain = await http.SendInitializeAsync("/mcp", bearer: null);
 
-        Assert.Contains(messages, m => m.GetProperty("id").GetInt64() == id);
+        Assert.Equal(HttpStatusCode.Unauthorized, bare.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, deeper.StatusCode);
+        Assert.Equal(
+            string.Join(", ", plain.Headers.NonValidated["WWW-Authenticate"]),
+            string.Join(", ", bare.Headers.NonValidated["WWW-Authenticate"]));
+        Assert.Contains("resource_metadata=", string.Join(", ", bare.Headers.NonValidated["WWW-Authenticate"]), StringComparison.Ordinal);
     }
 
     public static TheoryData<string, string?> Refused => new()
@@ -63,22 +68,12 @@ public sealed class SharedSecretTests(AngeliaFactory factory) : IClassFixture<An
     }
 
     [Fact]
-    public async Task A_wrong_path_secret_gets_401_even_with_the_right_header()
-    {
-        using var http = factory.CreateClient();
-
-        using var response = await http.SendInitializeAsync("/mcp/wrong", factory.Secret);
-
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-    }
-
-    [Fact]
     public async Task The_secret_with_a_different_case_or_an_extra_character_gets_401()
     {
         using var http = factory.CreateClient();
 
         using var upper = await http.SendInitializeAsync("/mcp", factory.Secret.ToUpperInvariant());
-        using var longer = await http.SendInitializeAsync("/mcp/" + factory.Secret + "x", null);
+        using var longer = await http.SendInitializeAsync("/mcp", factory.Secret + "x");
 
         Assert.Equal(HttpStatusCode.Unauthorized, upper.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, longer.StatusCode);
@@ -122,15 +117,22 @@ public sealed class SharedSecretTests(AngeliaFactory factory) : IClassFixture<An
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var http = verbose.CreateClient();
 
+        // The removed route with the real secret, as a client that was not reconfigured sends it.
         using var byPath = await http.SendInitializeAsync("/mcp/" + factory.Secret, null);
         using var byHeader = await http.SendInitializeAsync("/mcp", factory.Secret);
         using var wrong = await http.SendInitializeAsync("/mcp/" + factory.Secret[..^1], factory.Secret[..^1]);
 
-        Assert.Equal(HttpStatusCode.OK, byPath.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, byPath.StatusCode);
         Assert.Equal(HttpStatusCode.OK, byHeader.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
         var almost = factory.Secret[..^1];
         Assert.DoesNotContain(factory.Logs, l => l.Message.Contains(almost, StringComparison.Ordinal));
+        lock (spans)
+        {
+            Assert.Contains(spans, s => s.TagObjects.Any(t =>
+                string.Equals(t.Key, "url.path", StringComparison.Ordinal) && string.Equals(t.Value as string, "/mcp/{secret}", StringComparison.Ordinal)));
+        }
+
         Assert.NotEmpty(factory.Logs);
         lock (spans)
         {
