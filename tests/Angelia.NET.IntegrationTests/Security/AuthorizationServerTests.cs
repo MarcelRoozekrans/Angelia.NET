@@ -71,7 +71,9 @@ public sealed class AuthorizationServerTests(AngeliaFactory factory) : IClassFix
 
             Assert.Equal(HttpStatusCode.OK, warm.StatusCode);
             Assert.Equal(HttpStatusCode.OK, known.StatusCode);
-            Assert.InRange(factory.Identity.Requests - requests, 0, 2);
+            // One refresh, and it fails at its first request, the OpenID configuration. Reopening the
+            // gate after a minute is covered by RefreshGateTests with a manual clock.
+            Assert.InRange(factory.Identity.Requests - requests, 0, 1);
         }
         finally
         {

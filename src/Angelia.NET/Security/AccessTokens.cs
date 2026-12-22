@@ -62,7 +62,6 @@ public static class AccessTokens
             // A key rotation needs no restart: an unknown kid fetches the JWKS again, at most once a
             // minute, which SigningKeyCache enforces.
             options.RefreshOnIssuerKeyNotFound = true;
-            options.RefreshInterval = RefreshInterval;
 
             options.TokenValidationParameters = ValidationParameters(oauth);
 
