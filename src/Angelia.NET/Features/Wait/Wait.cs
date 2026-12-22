@@ -108,7 +108,7 @@ public static class WaitTool
         InvokeAsync);
 
     private static async ValueTask<CallToolResult> InvokeAsync(
-        IServiceProvider services, IDictionary<string, JsonElement>? arguments, CancellationToken ct)
+        IServiceProvider services, IDictionary<string, JsonElement>? arguments, ToolCaller _, CancellationToken ct)
     {
         var args = new ToolArguments(arguments);
         var query = new WaitQuery(

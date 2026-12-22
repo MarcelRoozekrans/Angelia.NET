@@ -51,7 +51,7 @@ public static class ListChannelsTool
         InvokeAsync);
 
     private static async ValueTask<CallToolResult> InvokeAsync(
-        IServiceProvider services, IDictionary<string, JsonElement>? arguments, CancellationToken ct)
+        IServiceProvider services, IDictionary<string, JsonElement>? arguments, ToolCaller _, CancellationToken ct)
     {
         var channels = await services.GetRequiredService<IMediator>().Send(default(ListChannelsQuery), ct).ConfigureAwait(false);
         return ToolResults.Json(new ListChannelsResult(channels), JsonContext.Default.ListChannelsResult);
