@@ -46,7 +46,7 @@ MCP clients reach Angelia.NET with an OAuth access token from the home lab's Key
 
 * `Authorization: Bearer <secret>` stays, for clients without a browser login: the CI smoke test and scripts. A bearer value that matches the secret, compared as now in constant time, is accepted; any other bearer value is validated as a token.
 * The secret becomes optional. The server starts with OAuth configured, the secret configured, or both, and refuses to start with neither. It also refuses to start when the OAuth settings are only partly there (fail closed, ADR-231).
-* The path form `/mcp/<secret>` is removed in the release that ships OAuth. After that deploy, Marcel reconnects the claude.ai connector to `https://<host>/mcp` with OAuth. A request to `/mcp/<anything>` then gets 401 like any other unauthenticated request. The redaction of the segment after `/mcp` in logs and the request span stays: a client that was not reconfigured keeps sending the secret in the path, and that secret is still valid in the header. Once the claude.ai connector uses OAuth, Marcel rotates the secret, because it has been in a URL.
+* The path form `/mcp/<secret>` is removed in the release that ships OAuth. After that deploy, Marcel reconnects the claude.ai connector to `https://<host>/mcp` with OAuth. A request to `/mcp/<anything>` then gets 401 like any other unauthenticated request. The redaction of the segment after `/mcp` in logs and the request span stays: a client that was not reconfigured keeps sending the secret in the path, and that secret is still valid in the header. The reverse proxy keeps masking `/mcp/` in its access logs as well. Once the claude.ai connector uses OAuth, Marcel rotates the secret, because it has been in a URL. A rollback to v0.1 brings the path route back, so it uses the rotated secret and needs the connector set back to the path form.
 
 ### How each client gets a token
 
@@ -56,9 +56,9 @@ Each client type gets its own pre-registered public client in Keycloak: authoriz
 | --- | --- | --- | --- |
 | claude.ai custom connector | `angelia-claude-ai` | URL `https://<host>/mcp`, client id under Advanced settings | claude.ai's MCP OAuth callback |
 | Claude Code | `angelia-claude-code` | `claude mcp add --transport http --client-id angelia-claude-code --callback-port <port> angelia https://<host>/mcp` | `http://localhost:<port>/callback` |
-| opencode | `angelia-opencode` | remote MCP server with `oauth.clientId` set to `angelia-opencode` | opencode's fixed loopback callback |
+| opencode | `angelia-opencode` | remote MCP server with `oauth.clientId` set to `angelia-opencode` and an explicit `oauth.callbackPort` | `http://127.0.0.1:<port>/mcp/oauth/callback` |
 
-The exact callback URIs of claude.ai and opencode, and Claude Code's callback path, are checked against the clients while building and written into the Keycloak config; a wildcard redirect URI is not allowed.
+Claude Code and opencode both get a fixed callback port in their configuration, because some versions otherwise pick a free port at random and Keycloak only accepts an exact match. The port and the callback paths are checked against the client versions in use while building, then written into the Keycloak config and `docs/hosting.md`; a wildcard redirect URI is not allowed.
 
 The pre-registered clients have `angelia` and `offline_access` as default scopes. With an offline token a connector keeps working as long as it is used at least once in Keycloak's offline session idle time (30 days by default), not just for the 24-hour SSO session. Marcel can revoke an offline session in Keycloak at any time.
 
@@ -121,7 +121,7 @@ ADR-262 puts what a product offers to the outside into `docs/contract/`. The Pro
 11. The server still builds and ships as Native AOT with no AOT or trimming warnings (ADR-222).
 12. After the deploy, a claude.ai custom connector set to `https://<host>/mcp` with client id `angelia-claude-ai` signs in through Keycloak and can call all four tools.
 13. After the deploy, Claude Code added with `--client-id angelia-claude-code` signs in through Keycloak and can call all four tools.
-14. After the deploy, an opencode session with `oauth.clientId` set to `angelia-opencode` signs in through Keycloak and can call all four tools.
+14. After the deploy, an opencode session with `oauth.clientId` set to `angelia-opencode` and a fixed callback port signs in through Keycloak and can call all four tools.
 15. A connector that is used at least once every 30 days keeps working without a new sign-in.
 
 Criteria 12 to 15 are checked by hand after the deploy, not in CI.
