@@ -1,3 +1,5 @@
+using Angelia.NET.Security;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,7 +10,8 @@ using Xunit;
 namespace Angelia.NET.IntegrationTests;
 
 /// <summary>
-/// Hosts the server in-process on a fresh PostgreSQL database of its own.
+/// Hosts the server in-process on a fresh PostgreSQL database of its own, with both the shared
+/// secret and OAuth configured; <see cref="Identity"/> is the authorization server.
 /// <see cref="ConnectAsync()"/> opens an MCP client over Streamable HTTP against <c>/mcp</c>,
 /// through the in-memory test server.
 /// </summary>
@@ -26,6 +29,9 @@ public class AngeliaFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     /// <summary>The shared secret this host is configured with.</summary>
     public string Secret { get; } = "test-secret-" + Guid.NewGuid().ToString("N");
+
+    /// <summary>The in-memory authorization server whose tokens this host accepts.</summary>
+    public TestIdentityProvider Identity { get; } = new();
 
     /// <summary>Every log entry the host wrote, for tests that check what reaches the log.</summary>
     public CapturedLogs Logs { get; } = new();
@@ -46,6 +52,7 @@ public class AngeliaFactory : WebApplicationFactory<Program>, IAsyncLifetime
     async Task IAsyncLifetime.DisposeAsync()
     {
         await base.DisposeAsync();
+        Identity.Dispose();
         if (_database is not null)
         {
             await _database.DisposeAsync();
@@ -56,8 +63,18 @@ public class AngeliaFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:Postgres", ConnectionString);
-        builder.UseSetting("Angelia:Secret", Secret);
-        builder.ConfigureServices(services => services.AddSingleton<ILoggerProvider>(Logs));
+        builder.UseSetting(SharedSecret.ConfigurationKey, Secret);
+        builder.UseSetting(OAuthOptions.AuthorityKey, TestIdentityProvider.Authority);
+        builder.UseSetting(OAuthOptions.ResourceKey, TestIdentityProvider.Resource);
+        builder.UseSetting(OAuthOptions.RequiredGroupKey, TestIdentityProvider.Group);
+        builder.ConfigureServices(services =>
+        {
+            services.AddSingleton<ILoggerProvider>(Logs);
+
+            // Configure, not PostConfigure: the handler's own post-configure step builds the
+            // back channel from this handler.
+            services.Configure<JwtBearerOptions>(AccessTokens.Scheme, o => o.BackchannelHttpHandler = Identity.Handler);
+        });
     }
 
     /// <summary>Connects to <c>/mcp</c> with the secret as a bearer header.</summary>

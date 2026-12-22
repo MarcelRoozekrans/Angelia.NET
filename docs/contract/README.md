@@ -6,6 +6,10 @@ What Angelia.NET offers to the outside, generated from the running host (product
 ANGELIA_UPDATE_CONTRACT=1 dotnet test tests/Angelia.NET.IntegrationTests --filter FullyQualifiedName~ContractTests
 ```
 
+## Sign-in
+
+Angelia.NET is an OAuth 2.1 resource server. Its Protected Resource Metadata (RFC 9728), served without authentication at `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-protected-resource`, names the authorization server that issues its access tokens: [oauth-protected-resource.json](oauth-protected-resource.json). `<host>`, `<auth host>` and `<realm>` stand for the deployment's own values. A request to `/mcp` without credentials gets 401 with a `WWW-Authenticate` header whose `resource_metadata` points to this document.
+
 ## MCP tools
 
 The `tools/list` result of the MCP server at `/mcp`, over Streamable HTTP: [mcp-tools.json](mcp-tools.json).

@@ -3,11 +3,12 @@ using Angelia.NET.Features.ListChannels;
 using Angelia.NET.Features.Post;
 using Angelia.NET.Features.Read;
 using Angelia.NET.Features.Wait;
+using Angelia.NET.Security;
 
 namespace Angelia.NET.Common;
 
 /// <summary>
-/// Source-generated JSON for every tool result, so serialization needs no reflection under
+/// Source-generated JSON for every tool result and the Protected Resource Metadata, so serialization needs no reflection under
 /// Native AOT. A tool that returns a new type registers it here.
 /// </summary>
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
@@ -15,6 +16,7 @@ namespace Angelia.NET.Common;
 [JsonSerializable(typeof(ReadResult))]
 [JsonSerializable(typeof(WaitResult))]
 [JsonSerializable(typeof(ListChannelsResult))]
+[JsonSerializable(typeof(ProtectedResourceMetadata))]
 internal sealed partial class JsonContext : JsonSerializerContext
 {
 }

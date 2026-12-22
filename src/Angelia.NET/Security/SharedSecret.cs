@@ -4,7 +4,7 @@ using System.Text;
 namespace Angelia.NET.Security;
 
 /// <summary>
-/// The one shared secret that guards the MCP endpoint. It comes from configuration,
+/// The shared secret that guards the MCP endpoint next to OAuth access tokens. It comes from configuration,
 /// <c>Angelia:Secret</c>, which the environment variable <c>Angelia__Secret</c> sets, never from
 /// the database or a file in the repository (product-line ADR-230). Only its SHA-256 hash is
 /// kept, and every comparison hashes the candidate and compares the two hashes in constant time,
@@ -19,21 +19,13 @@ public sealed class SharedSecret
     private SharedSecret(byte[] hash) => _hash = hash;
 
     /// <summary>
-    /// Reads the secret. The endpoint is a security boundary, so without a secret the server
-    /// does not start (fail closed, product-line ADR-231).
+    /// Reads the secret, or returns null when none is configured. The secret is optional next to
+    /// OAuth; <see cref="AccessSettings"/> refuses to start when neither is configured.
     /// </summary>
-    public static SharedSecret FromConfiguration(IConfiguration configuration)
+    public static SharedSecret? FromConfiguration(IConfiguration configuration)
     {
         var secret = configuration[ConfigurationKey];
-        if (string.IsNullOrWhiteSpace(secret))
-        {
-            throw new InvalidOperationException(
-                "No shared secret is configured, so the server refuses to start. Set the environment variable " +
-                "Angelia__Secret to a long random value; MCP clients send it as 'Authorization: Bearer <secret>' " +
-                "or call /mcp/<secret>.");
-        }
-
-        return new SharedSecret(Hash(secret));
+        return string.IsNullOrWhiteSpace(secret) ? null : new SharedSecret(Hash(secret));
     }
 
     /// <summary>True when <paramref name="candidate"/> is the secret, compared in constant time.</summary>

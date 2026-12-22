@@ -9,7 +9,9 @@ namespace Angelia.NET.IntegrationTests.Contract;
 
 /// <summary>
 /// The interaction contract in <c>docs/contract/</c> (product-line ADR-262): the host's own
-/// <c>tools/list</c> result as <c>mcp-tools.json</c>, and a README generated from it. The test
+/// <c>tools/list</c> result as <c>mcp-tools.json</c>, its Protected Resource Metadata as
+/// <c>oauth-protected-resource.json</c> with placeholders for the host names, and a README
+/// generated from both. The test
 /// regenerates both from a running host and fails when the committed files differ.
 /// </summary>
 public sealed class ContractTests(AngeliaFactory factory) : IClassFixture<AngeliaFactory>
@@ -20,12 +22,14 @@ public sealed class ContractTests(AngeliaFactory factory) : IClassFixture<Angeli
         UpdateVariable + "=1 dotnet test tests/Angelia.NET.IntegrationTests --filter FullyQualifiedName~ContractTests";
 
     [Fact]
-    public async Task The_committed_contract_matches_the_tools_the_host_lists()
+    public async Task The_committed_contract_matches_what_the_host_offers()
     {
         var toolsJson = await ListToolsJsonAsync();
+        var metadataJson = await ProtectedResourceMetadataJsonAsync();
         var files = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["mcp-tools.json"] = toolsJson,
+            ["oauth-protected-resource.json"] = metadataJson,
             ["README.md"] = Readme(toolsJson),
         };
         var folder = Path.Combine(RepositoryRoot(), "docs", "contract");
@@ -76,6 +80,22 @@ public sealed class ContractTests(AngeliaFactory factory) : IClassFixture<Angeli
         return Indent(message.RootElement.GetProperty("result"));
     }
 
+    /// <summary>
+    /// The metadata as the host serves it, with the test host names replaced by the placeholders
+    /// the Spec uses, so the committed file names no real host.
+    /// </summary>
+    private async Task<string> ProtectedResourceMetadataJsonAsync()
+    {
+        using var http = factory.CreateClient();
+        using var response = await http.GetAsync(new Uri("/.well-known/oauth-protected-resource/mcp", UriKind.Relative));
+        response.EnsureSuccessStatusCode();
+        var body = (await response.Content.ReadAsStringAsync())
+            .Replace(TestIdentityProvider.Authority, "https://<auth host>/realms/<realm>", StringComparison.Ordinal)
+            .Replace(TestIdentityProvider.Resource, "https://<host>/mcp", StringComparison.Ordinal);
+        using var document = JsonDocument.Parse(body);
+        return Indent(document.RootElement);
+    }
+
     private static string Indent(JsonElement element)
     {
         using var stream = new MemoryStream();
@@ -103,6 +123,12 @@ public sealed class ContractTests(AngeliaFactory factory) : IClassFixture<Angeli
             .Append("Do not edit these files by hand: `ContractTests` in `tests/Angelia.NET.IntegrationTests` regenerates them ")
             .Append("and fails CI when they are stale. After a tool change, run:\n\n")
             .Append("```sh\n").Append(RegenerateCommand).Append("\n```\n\n")
+            .Append("## Sign-in\n\n")
+            .Append("Angelia.NET is an OAuth 2.1 resource server. Its Protected Resource Metadata (RFC 9728), served without ")
+            .Append("authentication at `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-protected-resource`, ")
+            .Append("names the authorization server that issues its access tokens: [oauth-protected-resource.json](oauth-protected-resource.json). ")
+            .Append("`<host>`, `<auth host>` and `<realm>` stand for the deployment's own values. A request to `/mcp` without ")
+            .Append("credentials gets 401 with a `WWW-Authenticate` header whose `resource_metadata` points to this document.\n\n")
             .Append("## MCP tools\n\n")
             .Append("The `tools/list` result of the MCP server at `/mcp`, over Streamable HTTP: [mcp-tools.json](mcp-tools.json).\n\n")
             .Append("| Tool | Description | Arguments |\n")
