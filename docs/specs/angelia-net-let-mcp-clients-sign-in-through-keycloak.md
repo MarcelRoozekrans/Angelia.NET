@@ -1,6 +1,6 @@
 # Angelia.NET: let MCP clients sign in through Keycloak
 
-Status: draft. Written 2026-12-22. Keycloak as the authorization server, pre-registered clients, the header secret kept, the path secret removed, the token subject recorded, a required group and offline tokens were decided by Marcel on 2026-12-22.
+Status: agreed (Marcel, 2026-12-22). Written 2026-12-22. Keycloak as the authorization server, pre-registered clients, the header secret kept, the path secret removed, the token subject recorded, a required group and offline tokens were decided by Marcel on 2026-12-22.
 
 ## Goal
 
@@ -136,4 +136,4 @@ The issues of a milestone for this Spec in this repository, created once the Spe
 
 ## Status
 
-draft
+agreed
