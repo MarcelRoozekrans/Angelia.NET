@@ -16,7 +16,7 @@ namespace Angelia.NET.Security;
 ///   authorization server serves is authoritative, an empty one too, so a withdrawn key, or every key at
 ///   once, stops being trusted within minutes while the server is reachable;</description></item>
 ///   <item><description>a failed fetch, meaning a network error, a status other than success or a response that is
-///   not a JWKS, keeps the keys there are. Tokens issued before an outage then keep validating offline until
+///   not a JWKS, meaning not a JSON object with a <c>keys</c> array, keeps the keys there are. Tokens issued before an outage then keep validating offline until
 ///   they expire or until <see cref="HardLimit"/> after the last successful fetch, whichever comes first.
 ///   Without keys every token gets 401 (fail closed).</description></item>
 /// </list>
@@ -149,8 +149,9 @@ public sealed class SigningKeys
             var client = _http.CreateClient(HttpClientName);
             var jwksUri = await JwksUriAsync(client, timeout.Token).ConfigureAwait(false);
             var json = await client.GetStringAsync(jwksUri, timeout.Token).ConfigureAwait(false);
-            // A JWKS that parses is the issuer's answer, also when it holds no usable key: it then
-            // withdrew them all. Only a response that is not a JWKS counts as a failed fetch.
+            // A JWKS is the issuer's answer, also when it holds no usable key: it then withdrew them
+            // all. A response that is not a JWKS, such as an error object, counts as a failed fetch.
+            RequireKeysArray(json);
             var keys = new JsonWebKeySet(json).GetSigningKeys().ToArray();
 
             var kids = keys.Select(k => k.KeyId).OfType<string>().ToHashSet(StringComparer.Ordinal);
@@ -162,6 +163,17 @@ public sealed class SigningKeys
         {
             var reason = e.GetType().Name;
             SecurityLog.KeyFetchFailed(_logger, reason);
+        }
+    }
+
+    private static void RequireKeysArray(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        if (document.RootElement.ValueKind != JsonValueKind.Object
+            || !document.RootElement.TryGetProperty("keys", out var keys)
+            || keys.ValueKind != JsonValueKind.Array)
+        {
+            throw new InvalidDataException("The response is not a JWKS: it has no keys array.");
         }
     }
 

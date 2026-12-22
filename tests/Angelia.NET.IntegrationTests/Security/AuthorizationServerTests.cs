@@ -182,14 +182,19 @@ public sealed class AuthorizationServerTests(AngeliaFactory factory) : IClassFix
         }
     }
 
-    [Fact]
-    public async Task A_response_that_is_not_a_jwks_keeps_the_keys_there_are()
+    [Theory]
+    [InlineData("<html>not a key set</html>")]
+    [InlineData("{}")]
+    [InlineData("""{"error":"temporarily_unavailable"}""")]
+    [InlineData("""{"keys":{}}""")]
+    [InlineData("[]")]
+    public async Task A_response_that_is_not_a_jwks_keeps_the_keys_there_are(string body)
     {
         var time = new ManualTime();
         await using var host = WithClock(time);
         using var http = host.CreateClient();
         using var warm = await http.SendInitializeAsync("/mcp", factory.Identity.CreateToken());
-        factory.Identity.ServeInvalidJwks = true;
+        factory.Identity.JwksBodyOverride = body;
         try
         {
             time.Advance(TimeSpan.FromMinutes(6));
@@ -200,7 +205,7 @@ public sealed class AuthorizationServerTests(AngeliaFactory factory) : IClassFix
         }
         finally
         {
-            factory.Identity.ServeInvalidJwks = false;
+            factory.Identity.JwksBodyOverride = null;
         }
     }
 

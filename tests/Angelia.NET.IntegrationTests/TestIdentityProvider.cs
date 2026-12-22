@@ -41,8 +41,8 @@ public sealed class TestIdentityProvider : IDisposable
     /// <summary>When true, the JWKS is served with no keys.</summary>
     public bool ServeEmptyJwks { get; set; }
 
-    /// <summary>When true, the JWKS URL answers 200 with a body that is not a JWKS.</summary>
-    public bool ServeInvalidJwks { get; set; }
+    /// <summary>When set, the JWKS URL answers 200 with this body instead of the key set.</summary>
+    public string? JwksBodyOverride { get; set; }
 
     /// <summary>When true, the back channel fails as if the authorization server were down.</summary>
     public bool Unreachable { get; set; }
@@ -199,7 +199,7 @@ public sealed class TestIdentityProvider : IDisposable
             else if (string.Equals(url, JwksUri, StringComparison.Ordinal))
             {
                 Interlocked.Increment(ref provider._jwksFetches);
-                body = provider.ServeInvalidJwks ? "<html>not a key set</html>" : provider.Jwks();
+                body = provider.JwksBodyOverride ?? provider.Jwks();
             }
 
             return Task.FromResult(body is null
