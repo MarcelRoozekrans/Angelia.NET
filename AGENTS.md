@@ -23,7 +23,7 @@ When you are given one goal, such as "finish milestone v0.1", work through the i
 * Storage is PostgreSQL through ZeroAlloc.ORM with plain SQL migrations (product-line ADR-228). Tests run against a real PostgreSQL; CI provides it as a service container.
 * Native AOT is a requirement (product-line ADR-222): tool registration and JSON serialization use source generation, no runtime reflection.
 * The server refuses to start with neither OAuth nor a secret configured, or with OAuth only partly configured (product-line ADR-231).
-* The MCP tool list is generated into `docs/contract/` and CI fails when it is stale (product-line ADR-262).
+* The MCP tool list and the Protected Resource Metadata are generated into `docs/contract/` and CI fails when they are stale (product-line ADR-262).
 * Target .NET 10. Package ids, if any, are `Angelia.NET` and `Angelia.NET.*` (product-line ADR-013).
 
 ## Commands
@@ -34,7 +34,9 @@ The integration tests and the server need PostgreSQL. Start one with Docker and 
 docker run -d --name angelia-pg -e POSTGRES_USER=angelia -e POSTGRES_PASSWORD=angelia -p 127.0.0.1:55432:5432 postgres:19
 export ANGELIA_TEST_POSTGRES="Host=localhost;Port=55432;Username=angelia;Password=angelia;Database=angelia"   # tests: each fixture creates and drops a database of its own
 export ConnectionStrings__Postgres="$ANGELIA_TEST_POSTGRES"   # the server; migrations run at start-up
-export Angelia__Secret="$(openssl rand -hex 32)"   # or the Angelia__OAuth__* settings; the server refuses to start with neither
+export Angelia__Secret="$(openssl rand -hex 32)"   # the server refuses to start with neither the secret nor OAuth
+# Optional, for OAuth access tokens; all three or none. Tests bring their own authorization server.
+# export Angelia__OAuth__Authority="https://<auth host>/realms/<realm>" Angelia__OAuth__Resource="https://<host>/mcp" Angelia__OAuth__RequiredGroup="angelia-users"
 ```
 
 ```sh
@@ -45,7 +47,7 @@ ANGELIA_UPDATE_CONTRACT=1 dotnet test tests/Angelia.NET.IntegrationTests --filte
 dotnet publish src/Angelia.NET -c Release -r linux-x64   # Native AOT binary; needs clang
 dotnet run --project src/Angelia.NET        # run the server locally; MCP endpoint at /mcp
 docker build -t angelia-net .                # the container image; see docs/hosting.md
-ANGELIA_URL=http://localhost:8080 ANGELIA_SECRET="$Angelia__Secret" tests/smoke/smoke.sh   # smoke-test a running server
+ANGELIA_URL=http://localhost:8080 ANGELIA_SECRET="$Angelia__Secret" tests/smoke/smoke.sh   # smoke-test a running server; add ANGELIA_RESOURCE and ANGELIA_AUTHORITY when it has OAuth
 ```
 
 ## Layout
@@ -53,7 +55,7 @@ ANGELIA_URL=http://localhost:8080 ANGELIA_SECRET="$Angelia__Secret" tests/smoke/
 * `src/Angelia.NET/Features/<Tool>/` holds one slice per MCP tool: the mediator request, its handler and a static `<Name>Tool` class with the tool's definition and invoker. Each tool is listed by hand in `Mcp/McpTools.cs`, so registration needs no reflection; the convention tests check the slice shape.
 * A tool reads its arguments with `Mcp/ToolArguments.cs` and sends its request through the mediator. Expected failures come back as `Result` values; the validation behavior returns `Result<T, ValidationError>` instead of throwing, and `Mcp/ToolResults.cs` turns them into MCP tool errors. Tool results are JSON from the source-generated `Common/JsonContext.cs`.
 * `Persistence/Migrations/*.sql` are plain SQL migrations, embedded and applied at start-up by ZeroAlloc.ORM's `MigrationRunner`. Each slice holds its own `[Query]` or `[Command]` SQL.
-* `Security/` guards the endpoint. `AccessGate` accepts `Authorization: Bearer <value>`: a value that matches the shared secret passes, and any other value is validated as an OAuth access token by `AccessTokens`, ASP.NET Core's JWT bearer handler, against the keys `SigningKeys` fetches and caches, at most one fetch a minute, and must carry the required group, or it gets 403. Everything else gets 401, with a challenge that points to the Protected Resource Metadata when OAuth is on. Any path below `/mcp`, the removed path form `/mcp/<secret>`, gets 401 before routing even with a valid header, so the secret in it never reaches routing's logs. Only the health checks `/healthz`, liveness, and `/readyz`, readiness with a PostgreSQL check in `Persistence/DatabaseHealthCheck.cs`, and with OAuth the metadata are open. `AccessSettings` refuses to start with neither OAuth nor a secret, or with the OAuth settings only partly there. The secret is compared as a SHA-256 hash in constant time. Neither the secret nor a token may reach a log or a trace: the hosting diagnostics stay at Warning in code, a rejected token is logged with its reason only, and `SecretRedaction` replaces the segment after `/mcp/` in the request span's `url.path`, because an old client may still send the secret there.
+* `Security/` guards the endpoint. `AccessGate` accepts `Authorization: Bearer <value>`: a value that matches the shared secret passes, and any other value is validated as an OAuth access token by `AccessTokens`, ASP.NET Core's JWT bearer handler, against the keys `SigningKeys` fetches and caches, at most one fetch a minute, and must carry the required group, or it gets 403. Everything else gets 401, with a challenge that points to the Protected Resource Metadata when OAuth is on. Any path below `/mcp`, the removed path form `/mcp/<secret>`, gets 401 before routing even with a valid header, so the secret in it never reaches routing's logs. Only the health checks `/healthz`, liveness, and `/readyz`, readiness with a PostgreSQL check in `Persistence/DatabaseHealthCheck.cs`, and with OAuth the metadata are open. `OAuthOptions` reads the three OAuth settings and `ProtectedResourceMetadataEndpoints` serves the metadata from them; `RefreshGate` is the one-fetch-a-minute limit and `SecurityLog` the security log messages. `AccessSettings` refuses to start with neither OAuth nor a secret, or with the OAuth settings only partly there. The secret is compared as a SHA-256 hash in constant time. Neither the secret nor a token may reach a log or a trace: the hosting diagnostics stay at Warning in code, a rejected token is logged with its reason only, and `SecretRedaction` replaces the segment after `/mcp/` in the request span's `url.path`, because an old client may still send the secret there.
 * `Mcp/McpServerSetup.cs` serves `tools/list` and `tools/call` from that list over Streamable HTTP, in stateless mode.
 
 ## Commits
