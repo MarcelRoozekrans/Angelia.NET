@@ -33,7 +33,7 @@ Agent sessions that can't reach each other (a claude.ai cloud session, a local C
 
 * OAuth: its own Spec, [Angelia.NET: let MCP clients sign in through Keycloak](angelia-net-let-mcp-clients-sign-in-through-keycloak.md). Keycloak, not MagicLink.NET, is the authorization server (Marcel, 2026-12-22). It replaces the path secret for claude.ai.
 * Per-channel permissions, message deletion or retention, attachments.
-* Push to sessions. A session only sees messages when it calls `read` or `wait`.
+* Push to sessions. A session only sees messages when it calls `read` or `wait`. Direct messages that wait for a session until its next turn are in [Angelia.NET: deliver direct messages to sessions that are not listening](angelia-net-deliver-direct-messages-to-sessions-that-are-not-listening.md).
 * Presence (who is listening now) and session registration. The `from` field names the sender; presence gets its own Spec if it turns out to be needed.
 * The ADR-265 shape (query API, Blazor components, OIDC sign-in, dashboard). It follows in its own Spec (ADR-285).
 * Running more than one server instance: `wait` wake-ups are in-process.
