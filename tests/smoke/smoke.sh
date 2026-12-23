@@ -38,20 +38,26 @@ for path in /healthz /readyz; do
 done
 echo "ok: /healthz and /readyz answer without the secret"
 
-headers="$(curl -s -o /dev/null -D - -X POST "$url/mcp" -H 'Content-Type: application/json' --data '{}' | tr -d '\r')"
-status="$(head -n 1 <<< "$headers" | cut -d ' ' -f 2)"
+# -w prints the final status after the headers, so a proxy's own response to CONNECT does not count.
+response="$(curl -s -o /dev/null -D - -w 'status=%{http_code}' -X POST "$url/mcp" -H 'Content-Type: application/json' --data '{}' | tr -d '\r')"
+status="${response##*status=}"
+headers="${response%status=*}"
 [ "$status" = 401 ] || fail "a request without credentials got $status, not 401"
 echo "ok: no credentials give 401"
 
 if [ -n "$resource" ]; then
   [ -n "$authority" ] || fail "ANGELIA_RESOURCE is set, so set ANGELIA_AUTHORITY too"
+  # As the server derives them: no default port, no trailing slash on the path.
   origin="$(sed -E 's|^(https://[^/]+).*|\1|' <<< "$resource")"
-  metadata_url="$origin/.well-known/oauth-protected-resource${resource#"$origin"}"
+  resource_path="$(sed -E 's|/+$||' <<< "${resource#"$origin"}")"
+  origin="${origin%:443}"
+  metadata_path="/.well-known/oauth-protected-resource$resource_path"
+  metadata_url="$origin$metadata_path"
   challenge="$(sed -n 's/^[Ww][Ww][Ww]-[Aa]uthenticate: //p' <<< "$headers")"
   [ "$challenge" = "Bearer resource_metadata=\"$metadata_url\", scope=\"angelia\"" ] || fail "the 401 challenge is '$challenge'"
   echo "ok: the 401 challenge points to the metadata"
 
-  for path in "/.well-known/oauth-protected-resource${resource#"$origin"}" /.well-known/oauth-protected-resource; do
+  for path in "$metadata_path" /.well-known/oauth-protected-resource; do
     metadata="$(curl -sS --fail-with-body "$url$path")" || fail "$path did not answer"
     expected="$(jq -cn --arg r "$resource" --arg a "$authority" \
       '{resource:$r,authorization_servers:[$a],scopes_supported:["angelia"],bearer_methods_supported:["header"]}')"

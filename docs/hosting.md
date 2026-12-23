@@ -43,11 +43,16 @@ The server applies its database migrations at start-up, so the database user mus
 
 ## Clients
 
-MCP clients connect to `https://<host>/mcp`. A request without valid credentials gets 401 with `WWW-Authenticate: Bearer resource_metadata="https://<host>/.well-known/oauth-protected-resource/mcp", scope="angelia"`. That metadata, also at `/.well-known/oauth-protected-resource`, names the authorization server, so a client finds out where to sign in on its own. The health checks and the metadata are open, so a proxy or orchestrator needs no credentials.
+MCP clients connect to `https://<host>/mcp`. What a refused request gets depends on the configuration:
+
+* With OAuth, a request without credentials gets 401 with `WWW-Authenticate: Bearer resource_metadata="https://<host>/.well-known/oauth-protected-resource/mcp", scope="angelia"`. An invalid or expired token gets the same challenge with `error="invalid_token", ` in front, and a valid token without the required group gets 403 with `error="insufficient_scope", ` in front. The metadata, at that URL and at `/.well-known/oauth-protected-resource`, names the authorization server, so a client finds out where to sign in on its own. It is open, like the health checks.
+* With the secret only, a refused request gets 401 with `WWW-Authenticate: Bearer`, and there is no metadata: its paths get 401 too.
+
+The health checks are open in both, so a proxy or orchestrator needs no credentials.
 
 A request is let through with either:
 
-* `Authorization: Bearer <access token>`, a token from the authorization server. Its signature must verify against a key from the issuer's JWKS, with an asymmetric algorithm; its `iss` must equal `Angelia__OAuth__Authority`, its `aud` must contain `Angelia__OAuth__Resource`, `exp` and `nbf` must hold with 30 seconds of clock skew, and `groups` must contain `Angelia__OAuth__RequiredGroup`. The keys are cached and fetched again, at most once a minute, for an unknown `kid` or once they are 5 minutes old, so a key rotation needs no restart and a withdrawn key stops being trusted within minutes. The JWKS the issuer serves is authoritative: an empty one withdraws every key. When the keys cannot be obtained, tokens get 401 and the secret still works. Only a network error, a failed status or a response that is not a JWKS, a JSON object with a `keys` array, counts as a failed fetch; keys already fetched then keep validating, so a token issued before the outage works until it expires or until an hour after the last successful fetch, whichever comes first. To revoke a key at once while the authorization server cannot be reached, unset the `Angelia__OAuth__*` settings and restart: Angelia.NET then accepts the secret only.
+* `Authorization: Bearer <access token>`, a token from the authorization server. Its signature must verify against a key from the issuer's JWKS, with an asymmetric algorithm; its `iss` must equal `Angelia__OAuth__Authority`, its `aud` must contain `Angelia__OAuth__Resource`, `exp` and `nbf` must hold with 30 seconds of clock skew, and `groups` must contain `Angelia__OAuth__RequiredGroup`. The keys are cached and fetched again, at most once a minute, for an unknown `kid` or once they are 5 minutes old, so a key rotation needs no restart and a withdrawn key stops being trusted within minutes. The JWKS the issuer serves is authoritative: an empty one withdraws every key. When the keys cannot be obtained, tokens get 401 and the secret still works. Only a network error, a failed status or a response that is not a JWKS, a JSON object with a `keys` array, counts as a failed fetch; keys already fetched then keep validating, so a token issued before the outage works until it expires or until an hour after the last successful fetch, whichever comes first. To revoke a key at once while the authorization server cannot be reached, unset the `Angelia__OAuth__*` settings and restart, so Angelia.NET accepts the secret only. That needs `Angelia__Secret` set, or the server refuses to start, and only clients that send the secret keep access; OAuth clients lose it until OAuth is back.
 * `Authorization: Bearer <secret>`, the shared secret, when it is configured.
 
 The path form `https://<host>/mcp/<secret>` of 0.1 is removed: it gets 401, also with the right secret.
@@ -64,7 +69,7 @@ Angelia.NET never issues tokens and never sees a password. For Keycloak, the rea
 | --- | --- | --- |
 | claude.ai custom connector | `angelia-claude-ai` | `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback` |
 | Claude Code | `angelia-claude-code` | `http://localhost:<port>/callback`, with the port you pass to `--callback-port` |
-| opencode | `angelia-opencode` | `http://127.0.0.1:19876/mcp/oauth/callback`, opencode's default, or the `oauth.redirectUri` you set |
+| opencode | `angelia-opencode` | `http://127.0.0.1:19876/mcp/oauth/callback`, set as the client's `redirect_uri` |
 
 With `offline_access`, a client keeps working as long as it is used at least once in Keycloak's offline session idle time, 30 days by default. An offline session can be revoked in Keycloak at any time.
 
@@ -77,15 +82,20 @@ With `offline_access`, a client keeps working as long as it is used at least onc
   claude mcp add --transport http --client-id angelia-claude-code --callback-port <port> angelia https://<host>/mcp
   ```
 
-* **opencode:** a remote MCP server with an OAuth client id. opencode listens on `http://127.0.0.1:19876/mcp/oauth/callback` unless `oauth.redirectUri` says otherwise; it has no `oauth.callbackPort`.
+* **opencode:** a remote MCP server under `mcp.servers` with an OAuth client id and an explicit `redirect_uri`, the exact URI registered in Keycloak. opencode's current config uses snake_case OAuth fields; without `redirect_uri` or `callback_port` it picks a free port, which Keycloak refuses. The listener takes its port from `redirect_uri`. Older opencode releases with the deprecated config, servers directly under `mcp` and camelCase fields, use `oauth.redirectUri` and default to this same URI.
 
   ```json
   {
     "mcp": {
-      "angelia": {
-        "type": "remote",
-        "url": "https://<host>/mcp",
-        "oauth": { "clientId": "angelia-opencode" }
+      "servers": {
+        "angelia": {
+          "type": "remote",
+          "url": "https://<host>/mcp",
+          "oauth": {
+            "client_id": "angelia-opencode",
+            "redirect_uri": "http://127.0.0.1:19876/mcp/oauth/callback"
+          }
+        }
       }
     }
   }
