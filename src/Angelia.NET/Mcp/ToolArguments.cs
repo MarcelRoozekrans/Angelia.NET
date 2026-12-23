@@ -100,7 +100,8 @@ public sealed class ToolArguments(IDictionary<string, JsonElement>? arguments)
         const string name = "subject";
         if (caller.ByToken)
         {
-            if (TryGet(name, out _))
+            // Any 'subject' key counts, null included: a token caller may not pass it at all.
+            if (arguments?.ContainsKey(name) == true)
             {
                 AddError($"'{name}' is only allowed with the shared secret; a call with an access token uses its own subject.");
             }

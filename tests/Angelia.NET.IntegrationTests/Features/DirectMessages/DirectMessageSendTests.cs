@@ -65,7 +65,13 @@ public sealed class DirectMessageSendTests(AngeliaFactory factory) : IClassFixtu
         using (await gate.EnterAsync(ct))
         {
             send = client.SendAsync(inbox, "cloud", "waits for the gate", ct);
-            await Task.Delay(500, ct);
+
+            // Wait until the send has reached the gate, so the checks below test the gate itself.
+            while (gate.Entering == 0 && !send.IsCompleted)
+            {
+                await Task.Delay(10, ct);
+            }
+
             Assert.False(send.IsCompleted);
             Assert.Empty((await client.InboxAsync(inbox, ct)).Messages);
         }

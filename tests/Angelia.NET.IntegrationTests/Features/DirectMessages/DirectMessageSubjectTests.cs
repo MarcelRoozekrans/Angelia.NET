@@ -74,6 +74,24 @@ public sealed class DirectMessageSubjectTests(AngeliaFactory factory) : IClassFi
     [InlineData("send")]
     [InlineData("inbox")]
     [InlineData("ack")]
+    public async Task A_token_caller_that_passes_a_null_subject_gets_a_tool_error_too(string tool)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = cts.Token;
+        await using var token = await factory.ConnectAsync("/mcp", factory.Identity.CreateToken(NewSubject()), ct);
+        var arguments = Arguments(tool, NewInbox(), subject: null);
+        arguments["subject"] = null;
+
+        var result = await token.CallAsync(tool, arguments, ct);
+
+        Assert.True(result.IsError);
+        Assert.Equal("'subject' is only allowed with the shared secret; a call with an access token uses its own subject.", result.Text());
+    }
+
+    [Theory]
+    [InlineData("send")]
+    [InlineData("inbox")]
+    [InlineData("ack")]
     public async Task A_token_without_a_subject_has_no_inbox(string tool)
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));

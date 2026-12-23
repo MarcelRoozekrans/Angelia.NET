@@ -58,10 +58,17 @@ grep -qxF "first message" <<< "$output" || fail "the first body is missing: $out
 grep -qxF "second message" <<< "$output" || fail "the second body is missing: $output"
 grep -qF "call the Angelia tool \`ack\` with name \"$inbox\" and up_to_id $second." <<< "$output" || fail "the ack line is missing: $output"
 if grep -qF "More messages are waiting" <<< "$output"; then fail "a complete batch has the more-messages line: $output"; fi
+grep -qF "Every ack and inbox call above acts on the inbox of subject \"$subject\"" <<< "$output" || fail "the subject line is missing: $output"
 echo "ok: the hook prints the messages and the ack line"
 
 output="$(run_hook ANGELIA_URL="$url" ANGELIA_NAME="$inbox" ANGELIA_SECRET="$secret")"
 [ -z "$output" ] || fail "the secret scope printed another subject's messages: $output"
+own="$(call send "$(jq -cn --arg t "$inbox" '{to:$t,from:"hook-test",body:"for the secret scope"}')" | jq -r .id)"
+output="$(run_hook ANGELIA_URL="$url" ANGELIA_NAME="$inbox" ANGELIA_SECRET="$secret")"
+grep -qxF "for the secret scope" <<< "$output" || fail "the secret scope's message is missing: $output"
+grep -qF "up_to_id $own." <<< "$output" || fail "the secret scope's ack line is missing: $output"
+grep -qF "acts on the shared secret's own inbox" <<< "$output" || fail "the secret-scope line is missing: $output"
+if grep -qxF "first message" <<< "$output"; then fail "the secret scope shows the subject's messages: $output"; fi
 echo "ok: without ANGELIA_SUBJECT the hook reads the secret scope"
 
 again="$(call inbox "$(jq -cn --arg n "$inbox" --arg s "$subject" '{name:$n,subject:$s}')")"
@@ -74,6 +81,7 @@ output="$(run_hook ANGELIA_URL="$url" ANGELIA_NAME="$many" ANGELIA_SECRET="$secr
 [ "$(grep -c '^--- message ' <<< "$output")" = 50 ] || fail "the batch is not 50 messages"
 grep -qF "More messages are waiting, up to id $newest." <<< "$output" || fail "the more-messages line is missing: $output"
 grep -qF "until you have acknowledged up to id $newest." <<< "$output" || fail "the more-messages line does not name newest_id: $output"
+grep -qF "pass subject \"$subject\" to each call." <<< "$output" || fail "the drain does not keep the subject: $output"
 echo "ok: the more-messages line names newest_id when the batch does not reach it"
 
 output="$(run_hook ANGELIA_URL=http://127.0.0.1:9 ANGELIA_NAME="$inbox" ANGELIA_SECRET="$secret" ANGELIA_SUBJECT="$subject")"

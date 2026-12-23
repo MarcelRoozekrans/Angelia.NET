@@ -10,10 +10,23 @@ namespace Angelia.NET.Persistence;
 public abstract class InsertGate : IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private int _entering;
+
+    /// <summary>How many callers are in <see cref="EnterAsync"/> and not through yet, for tests.</summary>
+    internal int Entering => Volatile.Read(ref _entering);
 
     public async ValueTask<Releaser> EnterAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        Interlocked.Increment(ref _entering);
+        try
+        {
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _entering);
+        }
+
         return new Releaser(_gate);
     }
 

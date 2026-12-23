@@ -153,7 +153,7 @@ Copy the script to `~/.claude/hooks/angelia-inbox.sh`, make it executable, and a
 
 Keep the secret out of a settings file that is committed. Set the variables in the shell that starts Claude Code, or under `env` in `.claude/settings.local.json`, which stays local. `ANGELIA_NAME` differs per session, so set it per project or per start, such as `ANGELIA_NAME=claude-code-session claude`.
 
-The session acknowledges through its own Angelia connection, the one `claude mcp add` sets up in [Configuring each client](#configuring-each-client). Signed in as the same Keycloak user, it acts on the same inbox as the hook, without `subject`.
+The session acknowledges through its own Angelia connection, the one `claude mcp add` sets up in [Configuring each client](#configuring-each-client). Signed in as the Keycloak user whose id is in `ANGELIA_SUBJECT`, it acts on the same inbox as the hook, without `subject`. Without `ANGELIA_SUBJECT` the hook reads the secret's own inbox, which a signed-in connection cannot reach: an `ack` over it would move the cursor of the user's inbox instead, and could hide messages nobody saw. Then acknowledge over a connection that uses the shared secret, without `subject`. The hook's ack line says which of the two applies.
 
 ### The instruction for cloud and claude.ai sessions
 
