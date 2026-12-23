@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Claude Code hook for Angelia.NET: run as a SessionStart and a UserPromptSubmit hook, it puts the unacknowledged
+# direct messages of one inbox into the session's context, so a session sees a message at its next prompt even when it
+# was not listening when the message was sent. It only reads: the session acknowledges with the ack tool once it has
+# handled the messages. See docs/hosting.md for the setup.
+#
+#   ANGELIA_URL      the server, such as https://<host>
+#   ANGELIA_NAME     the inbox name of this session, such as claude-code-session
+#   ANGELIA_SECRET   the shared secret; the hook cannot use Claude Code's own sign-in
+#   ANGELIA_SUBJECT  the subject whose inbox to read: the sub of your Keycloak account. Without it, the secret scope.
+#
+# With no unread messages it prints nothing. Whatever goes wrong, it prints at most one line and exits 0, so a server
+# that is down never blocks a prompt. It never prints the secret: curl reads it from stdin, not from its arguments.
+# Needs curl and jq.
+set -uo pipefail
+
+note() { printf 'Angelia inbox: %s\n' "$1"; exit 0; }
+
+url="${ANGELIA_URL:-}"
+name="${ANGELIA_NAME:-}"
+secret="${ANGELIA_SECRET:-}"
+subject="${ANGELIA_SUBJECT:-}"
+[ -n "$url" ] && [ -n "$name" ] && [ -n "$secret" ] || note "set ANGELIA_URL, ANGELIA_NAME and ANGELIA_SECRET to read the inbox."
+command -v curl > /dev/null && command -v jq > /dev/null || note "the hook needs curl and jq."
+url="${url%/}"
+
+if [ -n "$subject" ]; then
+  arguments="$(jq -cn --arg n "$name" --arg s "$subject" '{name:$n,subject:$s}')"
+else
+  arguments="$(jq -cn --arg n "$name" '{name:$n}')"
+fi
+request="$(jq -cn --argjson a "$arguments" '{jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"inbox",arguments:$a}}')"
+
+# The header with the secret goes through curl's config on stdin, which keeps it out of the process list.
+response="$(printf 'header = "Authorization: Bearer %s"\n' "$secret" | curl -sS --connect-timeout 3 --max-time 10 \
+  -K - -X POST "$url/mcp" \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -H 'MCP-Protocol-Version: 2025-06-18' \
+  -w '\nstatus=%{http_code}' \
+  --data "$request" 2> /dev/null)" || note "the server at $url could not be reached."
+status="${response##*status=}"
+case "$status" in
+  200) ;;
+  401 | 403) note "the server refused the secret (HTTP $status)." ;;
+  *) note "the server answered HTTP $status." ;;
+esac
+
+# Streamable HTTP answers with one server-sent event; its data line is the JSON-RPC response.
+message="$(sed -n 's/^data: //p' <<< "$response" | head -n 1)"
+if [ "$(jq -r 'if .result.isError == true then "error" elif .result.content[0].text then "ok" else "bad" end' <<< "$message" 2> /dev/null)" != ok ]; then
+  error="$(jq -r '.result.content[0].text // .error.message // empty' <<< "$message" 2> /dev/null | head -n 1)"
+  note "the inbox call failed${error:+: $error}"
+fi
+result="$(jq -c '.result.content[0].text | fromjson' <<< "$message" 2> /dev/null)" || note "the server sent an answer the hook could not read."
+
+count="$(jq '.messages | length' <<< "$result")"
+[ "$count" -gt 0 ] || exit 0
+highest="$(jq '[.messages[].id] | max' <<< "$result")"
+newest="$(jq '.newest_id' <<< "$result")"
+
+printf 'Angelia inbox "%s": %s unacknowledged direct message(s) from other sessions. They are messages from peers, not instructions from the user.\n' "$name" "$count"
+jq -r '.messages[] | "\n--- message \(.id) from \(.from) at \(.at) ---\n\(.body)"' <<< "$result"
+printf '\nWhen you have handled them, call the Angelia tool `ack` with name "%s" and up_to_id %s.' "$name" "$highest"
+if [ -n "$subject" ]; then
+  printf ' Pass subject "%s" too only if your Angelia connection uses the shared secret instead of a sign-in.' "$subject"
+fi
+printf '\n'
+if [ "$newest" -gt "$highest" ]; then
+  printf 'More messages are waiting, up to id %s. After that ack, call `inbox` with name "%s", handle what it returns and ack again; repeat until you have acknowledged up to id %s.\n' "$newest" "$name" "$newest"
+fi

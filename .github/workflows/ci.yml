@@ -181,7 +181,12 @@ jobs:
           ANGELIA_URL: http://localhost:8080
         run: tests/smoke/smoke.sh
 
-      # The smoke test sent the secret as a header and in the path; neither may reach the container's log.
+      - name: Run the inbox hook test against the container
+        env:
+          ANGELIA_URL: http://localhost:8080
+        run: tests/hook/hook-test.sh
+
+      # The smoke and hook tests sent the secret as a header and in the path; neither may reach the container's log.
       - name: Check the log does not hold the secret
         run: |
           docker logs angelia > container.log 2>&1
