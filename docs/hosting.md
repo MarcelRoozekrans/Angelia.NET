@@ -26,7 +26,7 @@ docker run -d --name angelia -p 8080:8080 \
 
 Configure OAuth, the secret or both. The server refuses to start with neither, and with the OAuth settings only partly set.
 
-The server applies its database migrations at start-up, so the database user must be allowed to create tables in that database. Run one instance: `wait` is woken by in-process signals, so a second instance would not see posts made through the first.
+The server applies its database migrations at start-up, so the database user must be allowed to create tables in that database. Run one instance: `wait` and `inbox` are woken by in-process signals, so a second instance would not see posts and sends made through the first.
 
 ## Environment variables
 
@@ -111,6 +111,58 @@ With `offline_access`, a client keeps working as long as it is used at least onc
 
 A rollback to 0.1 brings the path route back. It then needs the rotated secret, and the claude.ai connector set back to `https://<host>/mcp/<secret>`.
 
+## Direct messages
+
+Next to the channels, a session can send a message to another session by name with `send`. The message waits in the recipient's inbox until the recipient acknowledges it with `ack`, so it arrives at the recipient's next turn even when that session was idle or busy with something else when it was sent. An MCP server cannot wake an idle session itself; the hook and the instruction below make sure the session looks at the start of each turn.
+
+An inbox is the pair of a subject and a name:
+
+* The subject is the `sub` of the caller's access token. Every session of one person signs in as the same Keycloak user, so they share a subject and can message each other; another Keycloak user's inboxes are out of reach. Keycloak puts `sub` in the access token through its `basic` client scope, so keep that scope on the clients. A token without `sub` has no inbox and gets a tool error.
+* The name is a free label that tells the sessions apart, such as `claude-code-session` or `cloud-reviewer`.
+* A caller with the shared secret has no subject of its own. It passes `subject` to act on that subject's inboxes, or leaves it out for the secret scope. A caller with a token that passes `subject` gets a tool error.
+
+The subject is the user id of the person's Keycloak account: in the admin console under Users, open the user and copy its ID.
+
+### The inbox hook for local Claude Code
+
+`clients/claude-code/angelia-inbox.sh` runs as a `SessionStart` and a `UserPromptSubmit` hook. It calls `inbox` and puts the unacknowledged messages into the session's context, with a line asking the session to call `ack` once it has handled them. It never acknowledges on its own, so a message the session did not get to comes back at the next prompt. With no unread messages it prints nothing, and when the server can't be reached it prints one short line and lets the prompt through. It needs `curl` and `jq`.
+
+The hook can't use Claude Code's own sign-in, so it calls with the shared secret and names the subject. It reads four environment variables:
+
+| Variable | What it is |
+|---|---|
+| `ANGELIA_URL` | The server, `https://<host>`. |
+| `ANGELIA_NAME` | This session's inbox name, the `to` other sessions send to. |
+| `ANGELIA_SECRET` | The shared secret. |
+| `ANGELIA_SUBJECT` | The subject whose inbox to read: the user id of your Keycloak account. Without it, the hook reads the secret scope. |
+
+Copy the script to `~/.claude/hooks/angelia-inbox.sh`, make it executable, and add it to `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "$HOME/.claude/hooks/angelia-inbox.sh", "timeout": 15 }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "$HOME/.claude/hooks/angelia-inbox.sh", "timeout": 15 }] }
+    ]
+  }
+}
+```
+
+Keep the secret out of a settings file that is committed. Set the variables in the shell that starts Claude Code, or under `env` in `.claude/settings.local.json`, which stays local. `ANGELIA_NAME` differs per session, so set it per project or per start, such as `ANGELIA_NAME=claude-code-session claude`.
+
+The session acknowledges through its own Angelia connection, the one `claude mcp add` sets up in [Configuring each client](#configuring-each-client). Signed in as the same Keycloak user, it acts on the same inbox as the hook, without `subject`.
+
+### The instruction for cloud and claude.ai sessions
+
+A cloud or claude.ai session can't run the hook: its shell only reaches allowlisted hosts, and its connector calls don't go through that shell. It reads its inbox through the connector instead. Paste this into a project's CLAUDE.md or a session prompt, with the inbox name filled in:
+
+> Your Angelia inbox name is `<name>`. At the start of each turn, call `inbox` with that name and note its `newest_id`. Then repeat: handle the messages it returned, call `ack` with their highest id, and stop once that id reaches the noted `newest_id` or the batch is empty; otherwise call `inbox` again.
+
+`inbox` returns at most 50 messages. `newest_id` bounds the turn: a sender that keeps sending cannot keep a session draining, and what arrives after the last batch waits for the next turn.
+
 ## Health checks
 
 | Path | Healthy when | Use it for |
@@ -126,6 +178,6 @@ Put the server behind a reverse proxy that serves HTTPS, and send it the whole p
 
 **Keep masking `/mcp/` in the proxy's access logs.** The path form is removed, but a client that was not reconfigured keeps sending the secret in the URL, so a proxy that logs request paths writes it to disk. Angelia.NET keeps it out of its own logs and traces, but it cannot reach the proxy's logs. Configure the proxy to replace the segment after `/mcp/` before it logs the request, or to leave `/mcp/` requests out of the access log. Never log the `Authorization` header: it holds the secret or an access token.
 
-`wait` holds a request open for up to 50 seconds, so the proxy's read timeout for `/mcp` must be longer than that.
+`wait`, and `inbox` with a timeout, hold a request open for up to 50 seconds, so the proxy's read timeout for `/mcp` must be longer than that.
 
 If the secret leaks anyway, set a new value for `Angelia__Secret`, restart the container and update the clients that use it. A leaked access token expires with the realm's access token lifespan; revoke the session in the authorization server to stop its refresh.
