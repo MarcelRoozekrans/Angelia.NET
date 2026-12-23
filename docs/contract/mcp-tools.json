@@ -89,6 +89,88 @@
         "type": "object",
         "properties": {}
       }
+    },
+    {
+      "name": "send",
+      "description": "Send a direct message to another session's inbox, by the inbox name that session reads. It stays there until that session acknowledges it, so the session gets it at its next turn even if it is not listening now. Returns the message id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "The recipient's inbox name, such as 'claude-code-session'."
+          },
+          "from": {
+            "type": "string",
+            "description": "Who is speaking, such as 'cloud' or 'local'."
+          },
+          "body": {
+            "type": "string",
+            "description": "The message text. Markdown is fine."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Only with the shared secret: the token subject whose inbox to send to. A call with an access token always uses its own subject and gets an error when it passes this."
+          }
+        },
+        "required": [
+          "to",
+          "from",
+          "body"
+        ]
+      }
+    },
+    {
+      "name": "inbox",
+      "description": "Read your inbox: the direct messages not yet acknowledged with ack, oldest first, at most 50, and newest_id, the id of the inbox's newest message. Handle them, call ack with the highest id you handled, and call inbox again until you have acknowledged up to the newest_id of your first call. Returns at once by default; with timeout_seconds it waits up to that long for a message.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Your inbox name, such as 'claude-code-session'."
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "description": "How long to wait for a message when there is none, from 0 to 50 seconds. 0 returns at once.",
+            "default": 0,
+            "minimum": 0,
+            "maximum": 50
+          },
+          "subject": {
+            "type": "string",
+            "description": "Only with the shared secret: the token subject whose inbox to read. A call with an access token always uses its own subject and gets an error when it passes this."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "ack",
+      "description": "Acknowledge the messages of your inbox up to up_to_id as handled, so inbox no longer returns them. The cursor only moves forward, and never past the inbox's newest message. Returns the new cursor as acked_id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Your inbox name."
+          },
+          "up_to_id": {
+            "type": "integer",
+            "description": "The highest message id you handled."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Only with the shared secret: the token subject whose inbox to acknowledge. A call with an access token always uses its own subject and gets an error when it passes this."
+          }
+        },
+        "required": [
+          "name",
+          "up_to_id"
+        ]
+      }
     }
   ]
 }

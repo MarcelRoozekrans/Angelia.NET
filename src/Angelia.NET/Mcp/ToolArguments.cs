@@ -32,6 +32,40 @@ public sealed class ToolArguments(IDictionary<string, JsonElement>? arguments)
         return element.GetString() ?? string.Empty;
     }
 
+    /// <summary>The string argument <paramref name="name"/>, or null when it is missing or null.</summary>
+    public string? OptionalString(string name)
+    {
+        if (!TryGet(name, out var element))
+        {
+            return null;
+        }
+
+        if (element.ValueKind != JsonValueKind.String)
+        {
+            AddError($"'{name}' must be a string.");
+            return null;
+        }
+
+        return element.GetString();
+    }
+
+    public long RequiredInt64(string name)
+    {
+        if (!TryGet(name, out var element))
+        {
+            AddError($"'{name}' is required.");
+            return 0;
+        }
+
+        if (element.ValueKind == JsonValueKind.Number && element.TryGetInt64(out var value))
+        {
+            return value;
+        }
+
+        AddError($"'{name}' must be an integer.");
+        return 0;
+    }
+
     public long OptionalInt64(string name, long defaultValue)
     {
         if (!TryGet(name, out var element))
@@ -52,6 +86,39 @@ public sealed class ToolArguments(IDictionary<string, JsonElement>? arguments)
     {
         var value = OptionalInt64(name, defaultValue);
         return (int)Math.Clamp(value, int.MinValue, int.MaxValue);
+    }
+
+    /// <summary>
+    /// The subject whose inboxes a call to <c>send</c>, <c>inbox</c> or <c>ack</c> acts on. A call
+    /// with an access token always uses its own subject: passing <c>subject</c> is an error, so a
+    /// token never reaches another subject's inbox, and a token without a <c>sub</c> has no inbox
+    /// at all. A call with the shared secret uses the optional <c>subject</c> argument, or the
+    /// secret scope, null, without it.
+    /// </summary>
+    public string? InboxSubject(ToolCaller caller)
+    {
+        const string name = "subject";
+        if (caller.ByToken)
+        {
+            if (TryGet(name, out _))
+            {
+                AddError($"'{name}' is only allowed with the shared secret; a call with an access token uses its own subject.");
+            }
+            else if (caller.Subject is null)
+            {
+                AddError("The access token has no 'sub' claim, so it has no inbox.");
+            }
+
+            return caller.Subject;
+        }
+
+        var named = OptionalString(name);
+        if (named is not null && string.IsNullOrWhiteSpace(named))
+        {
+            AddError($"'{name}' must not be empty.");
+        }
+
+        return named;
     }
 
     private bool TryGet(string name, out JsonElement element)
