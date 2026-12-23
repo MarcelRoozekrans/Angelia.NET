@@ -28,9 +28,9 @@ A session can send a message to another session by name, and the recipient sees 
 
 Three new tools, one slice each, listed in `Mcp/McpTools.cs`. `subject` is optional on all three and only allowed with the secret:
 
-* `send(to, from, body, subject)` stores a direct message for the inbox (caller's subject, `to`) and returns its id. `from` is the sender's label, as with `post`.
+* `send(to, from, body, subject)` stores a direct message for the inbox (caller's subject, `to`) and returns its id. `from` is the sender's label, as with `post`. Inserts are serialized so that the commit order equals the id order, as `PostGate` does for `post`. Without that, two concurrent sends could commit as id 2 before id 1, and an `ack` of 2 would hide 1 for good.
 * `inbox(name, timeout_seconds, subject)` returns the unacknowledged messages of the inbox (caller's subject, `name`), oldest first, at most 50. The batch is fixed, with no `limit` argument, so the context the hook injects stays small. With `timeout_seconds` 0, the default, it returns at once. With 1 to 50 it waits like `wait` until a message is there or the time runs out, registering for the wake-up signal before it reads (as criterion 4 of the first Spec requires).
-* `ack(name, up_to_id, subject)` marks every message of the inbox with an id up to `up_to_id` as handled. The cursor only moves forward: an older id is a no-op, not an error. It returns the new cursor.
+* `ack(name, up_to_id, subject)` marks every message of the inbox with an id up to `up_to_id` as handled. The cursor only moves forward: an older id is a no-op, not an error. It never moves past the newest message of that inbox, so an `ack` with a higher id, or on an empty inbox, cannot hide a message that has not been sent yet. It returns the new cursor.
 
 `inbox` keeps returning a message until it is acknowledged. A session that loses a turn before handling a message gets it again at its next turn.
 
@@ -64,13 +64,13 @@ CREATE TABLE inbox_cursors (
 
 ### Hook for local Claude Code
 
-* A script `clients/claude-code/angelia-inbox.sh`, run as a `SessionStart` and `UserPromptSubmit` hook. It calls `inbox` with timeout 0 over Streamable HTTP, like `tests/smoke/smoke.sh`, and prints the unacknowledged messages as additional context, with a line asking the session to call `ack` once it has handled them. It does not acknowledge on its own.
+* A script `clients/claude-code/angelia-inbox.sh`, run as a `SessionStart` and `UserPromptSubmit` hook. It calls `inbox` with timeout 0 over Streamable HTTP, like `tests/smoke/smoke.sh`, and prints the unacknowledged messages as additional context, with a line asking the session to call `ack` once it has handled them. It does not acknowledge on its own. When it gets a full batch of 50, it adds a line that more messages may be waiting, and asks the session to call `ack` and then `inbox` again until it comes back empty.
 * Its settings are environment variables: `ANGELIA_URL`, `ANGELIA_NAME` for the inbox name, `ANGELIA_SECRET` for the shared secret and `ANGELIA_SUBJECT` for the subject whose inbox it reads. `docs/hosting.md` says where to find that subject: the `sub` of the person's Keycloak account. With no unread messages it prints nothing. When the server can't be reached, it prints one short line and exits 0, so a down server never blocks a prompt.
 * `docs/hosting.md` shows how to add the hook to `.claude/settings.json`.
 
 ### Instruction for cloud and claude.ai sessions
 
-`docs/hosting.md` gets a short instruction to paste into a project's CLAUDE.md or a session prompt: "Your Angelia inbox name is `<name>`. At the start of each turn, call `inbox` with that name; handle what it returns and call `ack` with the highest id."
+`docs/hosting.md` gets a short instruction to paste into a project's CLAUDE.md or a session prompt: "Your Angelia inbox name is `<name>`. At the start of each turn, call `inbox` with that name; handle what it returns, call `ack` with the highest id, and call `inbox` again until it returns no messages."
 
 ### Contract
 
@@ -96,14 +96,14 @@ The three tools are part of the generated tool list in `docs/contract/`, regener
 
 ## Acceptance criteria
 
- 1. `send(to, from, body)` stores the message for (caller's subject, `to`) and returns its id.
+ 1. `send(to, from, body)` stores the message for (caller's subject, `to`) and returns its id. Sends commit in id order, so an `inbox` never returns a message while one with a lower id in the same inbox has not committed yet.
  2. `inbox(name)` returns the unacknowledged messages of (caller's subject, `name`) in id order, without blocking, at most 50.
  3. `inbox(name, timeout_seconds)` with a timeout returns at once when messages are there, otherwise within about one second of a matching `send`, or an empty list when the timeout runs out. The timeout is clamped to 0–50 s, and a `send` between its check and its sleep is not missed.
- 4. After `ack(name, up_to_id)`, `inbox` no longer returns messages with an id up to `up_to_id`. An `ack` with an older id leaves the cursor where it is.
+ 4. After `ack(name, up_to_id)`, `inbox` no longer returns messages with an id up to `up_to_id`. An `ack` with an older id leaves the cursor where it is, and an `ack` with an id above the inbox's newest message moves the cursor only to that message, so a message sent afterwards is still returned.
  5. A message sent with a token for subject A is returned to a caller with a token for subject A and to a secret caller that passes `subject` A, and to no one else. A token caller that passes `subject` gets a tool error.
  6. Direct messages don't appear in `read`, `wait` or `list_channels`, and the existing tools' output is unchanged.
  7. Messages and cursors survive a server restart.
- 8. The hook prints the unacknowledged messages of `ANGELIA_NAME`, prints nothing when there are none, and exits 0 with one line when the server can't be reached. It never prints the secret or a token.
+ 8. The hook prints the unacknowledged messages of `ANGELIA_NAME`, prints nothing when there are none, adds the more-may-be-waiting line after a full batch of 50, and exits 0 with one line when the server can't be reached. It never prints the secret or a token.
  9. `docs/contract/` holds the three new tools and CI fails when it is stale.
 10. The server still builds and ships as Native AOT with no AOT or trimming warnings (ADR-222).
 11. After the deploy, a message sent from a claude.ai session to a local Claude Code session that is idle shows up in that session's context at its next prompt, through the hook.
