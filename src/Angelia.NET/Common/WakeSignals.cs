@@ -59,6 +59,8 @@ public abstract class WakeSignals<TKey>(IEqualityComparer<TKey> comparer)
         {
             while (true)
             {
+                deadline.Token.ThrowIfCancellationRequested();
+
                 // Take the signal before the check, so a write that commits after the check and
                 // before the sleep completes this signal and the sleep returns at once.
                 Task signal;
@@ -69,9 +71,11 @@ public abstract class WakeSignals<TKey>(IEqualityComparer<TKey> comparer)
 
                 var items = await read(deadline.Token).ConfigureAwait(false);
 
-                // A read that finished after the deadline fired falls through to the cancelled sleep below, so the
-                // wait still ends with nothing; the items stay where they were for the next call.
-                if (items.Count > 0 && !deadline.IsCancellationRequested)
+                // A read that finished after the deadline fired ends the wait with nothing; the items stay where they
+                // were for the next call. Checked here and at the top of the loop, because a sleep on a signal that
+                // already fired returns without looking at the deadline.
+                deadline.Token.ThrowIfCancellationRequested();
+                if (items.Count > 0)
                 {
                     return items;
                 }

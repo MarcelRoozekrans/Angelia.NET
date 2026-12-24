@@ -92,7 +92,7 @@ output="$(run_hook ANGELIA_URL="$url" ANGELIA_NAME="$inbox" ANGELIA_SECRET="wron
 [ "$output" = "Angelia inbox: the server refused the secret (HTTP 401)." ] || fail "a wrong secret printed: $output"
 echo "ok: a refused secret gives one line and exit 0"
 
-for remote in http://example.com http://localhost@example.com http://127.0.0.1.example.com ftp://example.com; do
+for remote in http://example.com http://localhost@example.com http://127.0.0.1.example.com "http://example.com?@localhost" "http://example.com#@localhost" ftp://example.com; do
   output="$(run_hook ANGELIA_URL="$remote" ANGELIA_NAME="$inbox" ANGELIA_SECRET="$secret")"
   grep -q '^Angelia inbox: ANGELIA_URL must ' <<< "$output" || fail "the hook did not refuse $remote: $output"
 done

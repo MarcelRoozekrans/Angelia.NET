@@ -25,9 +25,10 @@ command -v curl > /dev/null && command -v jq > /dev/null || note "the hook needs
 url="${url%/}"
 
 # The secret goes in a header, so it may only cross the network encrypted: https, or plain http to this machine. The
-# host is read from the authority, after any user info, so http://localhost@example.com does not count as local.
+# host is read from the authority, which ends at the first /, ? or # and starts after any user info, so neither
+# http://localhost@example.com nor http://example.com?@localhost counts as local.
 authority="${url#*://}"
-authority="${authority%%/*}"
+authority="${authority%%[/?#]*}"
 authority="${authority##*@}"
 case "$authority" in
   \[*\]*) host="${authority%%]*}]" ;;
