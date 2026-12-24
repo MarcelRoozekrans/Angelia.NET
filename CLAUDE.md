@@ -12,7 +12,7 @@ Milestone v0.1 is built and released as 0.1.0: the four tools on PostgreSQL, the
 
 Milestone v0.2 is built: OAuth through Keycloak, Spec `docs/specs/angelia-net-let-mcp-clients-sign-in-through-keycloak.md`. Angelia.NET is a resource server for Keycloak access tokens next to the optional header secret, the path route `/mcp/<secret>` is gone, and a post made with a token stores its `sub` in `sender_sub`. The Keycloak side and the deployment settings are already live, so the 0.2 release only needs its image deployed; criteria 12 to 15 are then checked by hand, and the secret is rotated.
 
-Milestone v0.3 is built: direct messages to sessions that are not listening, Spec `docs/specs/angelia-net-deliver-direct-messages-to-sessions-that-are-not-listening.md`. The tools `send`, `inbox` and `ack` keep a message in the recipient's inbox until it is acknowledged; the hook `clients/claude-code/angelia-inbox.sh` shows it to a local Claude Code session at its next prompt, and `docs/hosting.md` holds the instruction for cloud sessions. After the deploy, criteria 11 and 12 are checked by hand.
+Milestone v0.3 is built: direct messages to sessions that are not listening, Spec `docs/specs/angelia-net-deliver-direct-messages-to-sessions-that-are-not-listening.md`. The tools `send`, `inbox` and `ack` keep a message in the recipient's inbox until it is acknowledged; the hook `clients/claude-code/angelia-inbox.sh` shows it to a local Claude Code session at its next prompt, and `docs/hosting.md` holds the instruction for cloud sessions. It ships as 0.3.0; after its image is deployed, criteria 11 and 12 are checked by hand.
 
 ## Points from the Spec that are easy to miss
 
