@@ -42,4 +42,47 @@ internal static class ToolCalls
         var json = await client.CallJsonAsync("read", arguments, ct);
         return [.. json.GetProperty("messages").EnumerateArray()];
     }
+    public static async Task<long> SendAsync(
+        this McpClient client, string to, string from, string body, CancellationToken ct, string? subject = null)
+    {
+        var arguments = new Dictionary<string, object?>(StringComparer.Ordinal) { ["to"] = to, ["from"] = from, ["body"] = body };
+        if (subject is not null)
+        {
+            arguments["subject"] = subject;
+        }
+
+        return (await client.CallJsonAsync("send", arguments, ct)).GetProperty("id").GetInt64();
+    }
+
+    /// <summary>Calls <c>inbox</c> and returns the ids of its messages and its <c>newest_id</c>.</summary>
+    public static async Task<(IReadOnlyList<JsonElement> Messages, long NewestId)> InboxAsync(
+        this McpClient client, string name, CancellationToken ct, string? subject = null, int? timeoutSeconds = null)
+    {
+        var arguments = new Dictionary<string, object?>(StringComparer.Ordinal) { ["name"] = name };
+        if (subject is not null)
+        {
+            arguments["subject"] = subject;
+        }
+
+        if (timeoutSeconds is not null)
+        {
+            arguments["timeout_seconds"] = timeoutSeconds;
+        }
+
+        var json = await client.CallJsonAsync("inbox", arguments, ct);
+        return ([.. json.GetProperty("messages").EnumerateArray()], json.GetProperty("newest_id").GetInt64());
+    }
+
+    public static async Task<long> AckAsync(this McpClient client, string name, long upToId, CancellationToken ct, string? subject = null)
+    {
+        var arguments = new Dictionary<string, object?>(StringComparer.Ordinal) { ["name"] = name, ["up_to_id"] = upToId };
+        if (subject is not null)
+        {
+            arguments["subject"] = subject;
+        }
+
+        return (await client.CallJsonAsync("ack", arguments, ct)).GetProperty("acked_id").GetInt64();
+    }
+
+    public static IEnumerable<long> Ids(this IEnumerable<JsonElement> messages) => messages.Select(m => m.GetProperty("id").GetInt64());
 }

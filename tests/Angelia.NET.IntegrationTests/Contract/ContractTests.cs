@@ -55,7 +55,7 @@ public sealed class ContractTests(AngeliaFactory factory) : IClassFixture<Angeli
 
         using var document = JsonDocument.Parse(toolsJson);
         Assert.Equal(
-            ["list_channels", "post", "read", "wait"],
+            ["ack", "inbox", "list_channels", "post", "read", "send", "wait"],
             document.RootElement.GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).Order(StringComparer.Ordinal).ToList());
     }
 

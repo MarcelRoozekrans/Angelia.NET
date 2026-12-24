@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smoke test for a running Angelia.NET server, such as the container image in CI. It speaks MCP over Streamable HTTP
-# with curl: initialize, tools/list, post and read, with the shared secret. It also checks the open health checks, that
+# with curl: initialize, tools/list, post and read, and send, inbox and ack, with the shared secret. It also checks the open health checks, that
 # a request without credentials gets 401, and that the removed path form /mcp/<secret> gets 401 too. When the server
 # has OAuth configured, set ANGELIA_RESOURCE to its Angelia__OAuth__Resource and ANGELIA_AUTHORITY to its
 # Angelia__OAuth__Authority: the test then also checks the Protected Resource Metadata and the 401 challenge.
@@ -72,7 +72,7 @@ echo "ok: initialize"
 
 tools="$(rpc '{"jsonrpc":"2.0","id":2,"method":"tools/list"}')"
 names="$(jq -r '[.result.tools[].name] | sort | join(",")' <<< "$tools")"
-[ "$names" = list_channels,post,read,wait ] || fail "tools/list gave '$names'"
+[ "$names" = ack,inbox,list_channels,post,read,send,wait ] || fail "tools/list gave '$names'"
 echo "ok: tools/list"
 
 # The path form of v0.1 is removed: the secret in the path gets 401. The URL holds the secret, so curl gets it from
@@ -97,5 +97,23 @@ read_result="$(call read "$(jq -cn --arg c "$channel" '{channel:$c}')")"
 body="$(jq -r --argjson id "$id" '.result.content[0].text | fromjson | .messages[] | select(.id == $id) | .body' <<< "$read_result")"
 [ "$body" = "hello from the smoke test" ] || fail "read: $read_result"
 echo "ok: read"
+
+result() { jq -c '.result.content[0].text | fromjson' <<< "$1"; }
+
+sent="$(call send "$(jq -cn --arg t "$channel" '{to:$t,from:"smoke",body:"a direct message from the smoke test"}')")"
+[ "$(jq -r '.result.isError // false' <<< "$sent")" = false ] || fail "send: $sent"
+dm="$(result "$sent" | jq -r .id)"
+[[ "$dm" =~ ^[0-9]+$ ]] || fail "send gave no id: $sent"
+echo "ok: send"
+
+inbox="$(result "$(call inbox "$(jq -cn --arg n "$channel" '{name:$n}')")")"
+[ "$(jq -c --argjson id "$dm" '[[.messages[].id], .newest_id] == [[$id], $id]' <<< "$inbox")" = true ] || fail "inbox: $inbox"
+echo "ok: inbox"
+
+acked="$(result "$(call ack "$(jq -cn --arg n "$channel" --argjson id "$dm" '{name:$n,up_to_id:$id}')")")"
+[ "$(jq -r .acked_id <<< "$acked")" = "$dm" ] || fail "ack: $acked"
+inbox="$(result "$(call inbox "$(jq -cn --arg n "$channel" '{name:$n}')")")"
+[ "$(jq '.messages | length' <<< "$inbox")" = 0 ] || fail "inbox after ack: $inbox"
+echo "ok: ack"
 
 echo "Smoke test passed."

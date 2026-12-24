@@ -18,7 +18,7 @@ When you are given one goal, such as "finish milestone v0.1", work through the i
 
 ## What is specific to Angelia.NET
 
-* Angelia.NET is an MCP server over Streamable HTTP: a mailbox through which separate agent sessions post and read messages on named channels.
+* Angelia.NET is an MCP server over Streamable HTTP: a mailbox through which separate agent sessions post and read messages on named channels, and send each other direct messages that wait in an inbox until the recipient acknowledges them.
 * It starts from the ZeroAlloc template `za-vertical-slice` (`dotnet new install ZeroAlloc.Templates`), one slice per MCP tool (product-line ADR-264).
 * Storage is PostgreSQL through ZeroAlloc.ORM with plain SQL migrations (product-line ADR-228). Tests run against a real PostgreSQL; CI provides it as a service container.
 * Native AOT is a requirement (product-line ADR-222): tool registration and JSON serialization use source generation, no runtime reflection.
@@ -48,12 +48,15 @@ dotnet publish src/Angelia.NET -c Release -r linux-x64   # Native AOT binary; ne
 dotnet run --project src/Angelia.NET        # run the server locally; MCP endpoint at /mcp
 docker build -t angelia-net .                # the container image; see docs/hosting.md
 ANGELIA_URL=http://localhost:8080 ANGELIA_SECRET="$Angelia__Secret" tests/smoke/smoke.sh   # smoke-test a running server; add ANGELIA_RESOURCE and ANGELIA_AUTHORITY when it has OAuth
+ANGELIA_URL=http://localhost:8080 ANGELIA_SECRET="$Angelia__Secret" tests/hook/hook-test.sh   # test the Claude Code inbox hook against a running server
 ```
 
 ## Layout
 
 * `src/Angelia.NET/Features/<Tool>/` holds one slice per MCP tool: the mediator request, its handler and a static `<Name>Tool` class with the tool's definition and invoker. Each tool is listed by hand in `Mcp/McpTools.cs`, so registration needs no reflection; the convention tests check the slice shape.
 * A tool reads its arguments with `Mcp/ToolArguments.cs` and sends its request through the mediator. Expected failures come back as `Result` values; the validation behavior returns `Result<T, ValidationError>` instead of throwing, and `Mcp/ToolResults.cs` turns them into MCP tool errors. Tool results are JSON from the source-generated `Common/JsonContext.cs`.
+* Direct messages are the slices `Send`, `Inbox` and `Ack`, over the tables `direct_messages` and `inbox_cursors`. An inbox is an `InboxAddress`, the token subject and a name; `ToolArguments.InboxSubject` decides which subject a call acts on. `send` inserts under `SendGate` and `post` under `PostGate`, both an `InsertGate`, so commits follow the id order. `wait` sleeps on `ChannelSignals` and `inbox` with a timeout on `InboxSignals`, both a `WakeSignals` in `Common/`.
+* `clients/claude-code/angelia-inbox.sh` is the hook that shows a local Claude Code session its inbox; `tests/hook/hook-test.sh` tests it against a running server, and CI runs it against the container image.
 * `Persistence/Migrations/*.sql` are plain SQL migrations, embedded and applied at start-up by ZeroAlloc.ORM's `MigrationRunner`. Each slice holds its own `[Query]` or `[Command]` SQL.
 * `Security/` guards the endpoint. `AccessGate` accepts `Authorization: Bearer <value>`: a value that matches the shared secret passes, and any other value is validated as an OAuth access token by `AccessTokens`, ASP.NET Core's JWT bearer handler, against the keys `SigningKeys` fetches and caches, at most one fetch a minute, and must carry the required group, or it gets 403. Everything else gets 401, with a challenge that points to the Protected Resource Metadata when OAuth is on. Any path below `/mcp`, the removed path form `/mcp/<secret>`, gets 401 before routing even with a valid header, so the secret in it never reaches routing's logs. Only the health checks `/healthz`, liveness, and `/readyz`, readiness with a PostgreSQL check in `Persistence/DatabaseHealthCheck.cs`, and with OAuth the metadata are open. `OAuthOptions` reads the three OAuth settings and `ProtectedResourceMetadataEndpoints` serves the metadata from them; `RefreshGate` is the one-fetch-a-minute limit and `SecurityLog` the security log messages. `AccessSettings` refuses to start with neither OAuth nor a secret, or with the OAuth settings only partly there. The secret is compared as a SHA-256 hash in constant time. Neither the secret nor a token may reach a log or a trace: the hosting diagnostics stay at Warning in code, a rejected token is logged with its reason only, and `SecretRedaction` replaces the segment after `/mcp/` in the request span's `url.path`, because an old client may still send the secret there.
 * `Mcp/McpServerSetup.cs` serves `tools/list` and `tools/call` from that list over Streamable HTTP, in stateless mode.

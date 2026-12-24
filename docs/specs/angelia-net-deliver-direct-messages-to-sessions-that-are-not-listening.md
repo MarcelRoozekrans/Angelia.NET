@@ -21,7 +21,7 @@ A session can send a message to another session by name, and the recipient sees 
 
 * An inbox is the pair (subject, name). The subject is the `sub` of the caller's access token; the name is a free label such as `claude-code-session`.
 * A caller with a token can only send to and read inboxes under its own subject. Sessions of one person message each other; messaging another Keycloak user is out of scope.
-* A caller with the shared secret has no subject of its own. It may pass `subject` to `send`, `inbox` and `ack` to act on that subject's inboxes; the secret already grants full access, so this adds no new power. Without `subject` it uses the secret scope, which has a null subject. A caller with a token that passes `subject` gets a tool error, so a token can never reach another subject's inbox.
+* A caller with the shared secret has no subject of its own. It may pass `subject` to `send`, `inbox` and `ack` to act on that subject's inboxes; the secret already grants full access, so this adds no new power. Without `subject` it uses the secret scope, which has a null subject. A caller with a token that passes `subject` gets a tool error, so a token can never reach another subject's inbox. A token without a `sub` claim has no inbox and gets a tool error from all three tools, so it can neither fall into the secret scope nor pass `subject` (added while building, 2026-12-23).
 * This is what lets the local hook work: it can't use Claude Code's own OAuth token, so it calls with the secret and names the subject the other sessions post under.
 
 ### Tools
@@ -65,7 +65,7 @@ CREATE TABLE inbox_cursors (
 ### Hook for local Claude Code
 
 * A script `clients/claude-code/angelia-inbox.sh`, run as a `SessionStart` and `UserPromptSubmit` hook. It calls `inbox` with timeout 0 over Streamable HTTP, like `tests/smoke/smoke.sh`, and prints the unacknowledged messages as additional context, with a line asking the session to call `ack` once it has handled them. It does not acknowledge on its own. When `newest_id` is above the highest id in the batch, it adds a line that more messages are waiting, with that `newest_id`, and asks the session to repeat `ack` and `inbox` until it has acknowledged up to that id.
-* Its settings are environment variables: `ANGELIA_URL`, `ANGELIA_NAME` for the inbox name, `ANGELIA_SECRET` for the shared secret and `ANGELIA_SUBJECT` for the subject whose inbox it reads. `docs/hosting.md` says where to find that subject: the `sub` of the person's Keycloak account. With no unread messages it prints nothing. When the server can't be reached, it prints one short line and exits 0, so a down server never blocks a prompt.
+* Its settings are environment variables: `ANGELIA_URL`, `ANGELIA_NAME` for the inbox name, `ANGELIA_SECRET` for the shared secret and `ANGELIA_SUBJECT` for the subject whose inbox it reads; without `ANGELIA_SUBJECT` it reads the secret scope. `docs/hosting.md` says where to find that subject: the `sub` of the person's Keycloak account. With no unread messages it prints nothing. When the server can't be reached, it prints one short line and exits 0, so a down server never blocks a prompt.
 * `docs/hosting.md` shows how to add the hook to `.claude/settings.json`.
 
 ### Instruction for cloud and claude.ai sessions

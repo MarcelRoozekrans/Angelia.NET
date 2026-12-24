@@ -1,7 +1,10 @@
 using System.Text.Json.Serialization;
+using Angelia.NET.Features.Ack;
+using Angelia.NET.Features.Inbox;
 using Angelia.NET.Features.ListChannels;
 using Angelia.NET.Features.Post;
 using Angelia.NET.Features.Read;
+using Angelia.NET.Features.Send;
 using Angelia.NET.Features.Wait;
 using Angelia.NET.Security;
 
@@ -16,6 +19,9 @@ namespace Angelia.NET.Common;
 [JsonSerializable(typeof(ReadResult))]
 [JsonSerializable(typeof(WaitResult))]
 [JsonSerializable(typeof(ListChannelsResult))]
+[JsonSerializable(typeof(SendResult))]
+[JsonSerializable(typeof(InboxResult))]
+[JsonSerializable(typeof(AckResult))]
 [JsonSerializable(typeof(ProtectedResourceMetadata))]
 internal sealed partial class JsonContext : JsonSerializerContext
 {

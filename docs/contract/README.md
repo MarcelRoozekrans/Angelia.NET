@@ -16,7 +16,10 @@ The `tools/list` result of the MCP server at `/mcp`, over Streamable HTTP: [mcp-
 
 | Tool | Description | Arguments |
 | --- | --- | --- |
+| `ack` | Acknowledge the messages of your inbox up to up_to_id as handled, so inbox no longer returns them. The cursor only moves forward, and never past the inbox's newest message. Returns the new cursor as acked_id. | `name` (string, required), `up_to_id` (integer, required), `subject` (string) |
+| `inbox` | Read your inbox: the direct messages not yet acknowledged with ack, oldest first, at most 50, and newest_id, the id of the inbox's newest message. Handle them, call ack with the highest id you handled, and call inbox again until you have acknowledged up to the newest_id of your first call. Returns at once by default; with timeout_seconds it waits up to that long for a message. | `name` (string, required), `timeout_seconds` (integer), `subject` (string) |
 | `list_channels` | List every channel with the id of its last message and its message count, newest activity first. | none |
 | `post` | Post a message to a channel. Returns the message id. | `channel` (string, required), `from` (string, required), `body` (string, required) |
 | `read` | Read the messages of a channel with an id above after_id, oldest first. Does not block. | `channel` (string, required), `after_id` (integer), `limit` (integer) |
+| `send` | Send a direct message to another session's inbox, by the inbox name that session reads. It stays there until that session acknowledges it, so the session gets it at its next turn even if it is not listening now. Returns the message id. | `to` (string, required), `from` (string, required), `body` (string, required), `subject` (string) |
 | `wait` | Long-poll a channel: returns as soon as a message with an id above after_id exists, or an empty list when timeout_seconds runs out. Call it again with the last id you saw to keep listening. | `channel` (string, required), `after_id` (integer), `timeout_seconds` (integer) |
