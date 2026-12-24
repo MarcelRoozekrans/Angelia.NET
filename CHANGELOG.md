@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.3.0...v0.3.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* report the release version to MCP clients ([#48](https://github.com/MarcelRoozekrans/Angelia.NET/issues/48)) ([b5c3c36](https://github.com/MarcelRoozekrans/Angelia.NET/commit/b5c3c364fb6b3d9886ccc1b7dc8f79351bc382fb))
+
 ## [0.3.0](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.2.0...v0.3.0) (2026-12-24)
 
 
