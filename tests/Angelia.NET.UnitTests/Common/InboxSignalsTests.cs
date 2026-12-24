@@ -27,12 +27,16 @@ public sealed class InboxSignalsTests
 
         var wait = signals.WaitAsync(address, Read, TimeSpan.FromSeconds(10), CancellationToken.None).AsTask();
         await firstRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(signals.TryGetCurrentSignal(address, out var sleepsOn));
         signals.Notify(new InboxAddress("subject-b", "inbox"));
         signals.Notify(new InboxAddress(null, "inbox"));
         signals.Notify(new InboxAddress("subject-a", "other"));
 
-        // The signal the wait sleeps on is checked directly, so no scheduling delay can hide a wrong wake-up.
-        Assert.True(signals.IsWaiting(address));
+        // The signal the wait took before its read is checked directly: a wrong wake-up would have completed it,
+        // whatever the scheduler did with the waiter since.
+        Assert.False(sleepsOn.IsCompleted);
+        Assert.True(signals.TryGetCurrentSignal(address, out var stillOn));
+        Assert.Same(sleepsOn, stillOn);
 
         signals.Notify(address);
 
@@ -41,30 +45,25 @@ public sealed class InboxSignalsTests
     }
 
     [Fact]
-    public async Task A_key_is_released_when_its_last_wait_ends()
+    public async Task A_key_is_held_while_a_wait_runs_and_released_when_its_last_wait_ends()
     {
         var signals = new InboxSignals();
         var address = new InboxAddress(null, "inbox");
         ValueTask<IReadOnlyList<DirectMessage>> Empty(CancellationToken _) => ValueTask.FromResult<IReadOnlyList<DirectMessage>>([]);
-
-        var first = signals.WaitAsync(address, Empty, TimeSpan.FromMilliseconds(100), CancellationToken.None).AsTask();
-        var second = signals.WaitAsync(address, Empty, TimeSpan.FromSeconds(10), CancellationToken.None).AsTask();
-        Assert.Equal(1, signals.Count);
-
-        Assert.Empty(await first);
-        Assert.Equal(1, signals.Count);
-        Assert.True(signals.IsWaiting(address));
-
-        signals.Notify(address);
-        await Task.Delay(50);
-        Assert.False(second.IsCompleted);
-        Assert.True(signals.IsWaiting(address));
-
         using var cancel = new CancellationTokenSource();
-        var third = signals.WaitAsync(address, Empty, TimeSpan.FromSeconds(10), cancel.Token).AsTask();
-        await cancel.CancelAsync();
-        Assert.Empty(await third);
+
+        var timesOut = signals.WaitAsync(address, Empty, TimeSpan.FromMilliseconds(100), CancellationToken.None).AsTask();
+        var cancelled = signals.WaitAsync(address, Empty, TimeSpan.FromSeconds(10), cancel.Token).AsTask();
         Assert.Equal(1, signals.Count);
+
+        Assert.Empty(await timesOut);
+        Assert.Equal(1, signals.Count);
+        Assert.True(signals.TryGetCurrentSignal(address, out _));
+
+        await cancel.CancelAsync();
+        Assert.Empty(await cancelled);
+        Assert.Equal(0, signals.Count);
+        Assert.False(signals.TryGetCurrentSignal(address, out _));
     }
 
     [Fact]

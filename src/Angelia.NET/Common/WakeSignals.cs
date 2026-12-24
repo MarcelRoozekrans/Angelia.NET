@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Angelia.NET.Common;
 
 /// <summary>
@@ -85,12 +87,13 @@ public abstract class WakeSignals<TKey>(IEqualityComparer<TKey> comparer)
         }
     }
 
-    /// <summary>True when <paramref name="key"/> is held and its current signal has not fired, for tests.</summary>
-    internal bool IsWaiting(TKey key)
+    /// <summary>The signal a wait on <paramref name="key"/> sleeps on now; false when no wait holds the key. For tests.</summary>
+    internal bool TryGetCurrentSignal(TKey key, [NotNullWhen(true)] out Task? signal)
     {
         lock (_lock)
         {
-            return _entries.TryGetValue(key, out var entry) && !entry.Signal.Task.IsCompleted;
+            signal = _entries.TryGetValue(key, out var entry) ? entry.Signal.Task : null;
+            return signal is not null;
         }
     }
 

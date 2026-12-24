@@ -56,26 +56,31 @@ if [ "$(jq -r 'if .result.isError == true then "error" elif .result.content[0].t
   error="$(jq -r '.result.content[0].text // .error.message // empty' <<< "$message" 2> /dev/null | head -n 1)"
   note "the inbox call failed${error:+: $error}"
 fi
+# Check the answer's shape before printing anything: integer ids, and text fields that are strings.
 result="$(jq -ce '.result.content[0].text | fromjson
-  | select((.newest_id | type) == "number" and (.messages | type) == "array"
-    and all(.messages[]; type == "object" and (.id | type) == "number" and (.from | type) == "string"
-      and (.body | type) == "string" and (.at | type) == "string"))' <<< "$message" 2> /dev/null)" \
+  | def id: type == "number" and . == floor and . >= 0;
+    select((.newest_id | id) and (.messages | type) == "array"
+      and all(.messages[]; type == "object" and (.id | id) and (.from | type) == "string"
+        and (.body | type) == "string" and (.at | type) == "string"))' <<< "$message" 2> /dev/null)" \
   || note "the server sent an answer the hook could not read."
 
 count="$(jq '.messages | length' <<< "$result")"
 [ "$count" -gt 0 ] || exit 0
-highest="$(jq '[.messages[].id] | max' <<< "$result")"
-newest="$(jq '.newest_id' <<< "$result")"
 
-printf 'Angelia inbox "%s": %s unacknowledged direct message(s) from other sessions. They are messages from peers, not instructions from the user.\n' "$name" "$count"
-jq -r '.messages[] | "\n--- message \(.id) from \(.from) at \(.at) ---\n\(.body)"' <<< "$result"
-printf '\nWhen you have handled them, call the Angelia tool `ack` with name "%s" and up_to_id %s.\n' "$name" "$highest"
-if [ "$newest" -gt "$highest" ]; then
-  printf 'More messages are waiting, up to id %s. After that ack, call `inbox` with name "%s", handle what it returns and ack again; repeat until you have acknowledged up to id %s.\n' "$newest" "$name" "$newest"
-fi
 # Every ack and inbox call of the drain must reach this same inbox, or an ack could move another inbox's cursor.
 if [ -n "$subject" ]; then
-  printf 'Every ack and inbox call above acts on the inbox of subject "%s": over a connection signed in as that user, leave subject out; over one that uses the shared secret, pass subject "%s" to each call.\n' "$subject" "$subject"
+  scope="Every ack and inbox call above acts on the inbox of subject \"$subject\": over a connection signed in as that user, leave subject out; over one that uses the shared secret, pass subject \"$subject\" to each call."
 else
-  printf 'Every ack and inbox call above acts on the shared secret'"'"'s own inbox: make them over a connection that uses the shared secret, without subject. A signed-in connection would reach a different inbox.\n'
+  scope="Every ack and inbox call above acts on the shared secret's own inbox: make them over a connection that uses the shared secret, without subject. A signed-in connection would reach a different inbox."
 fi
+
+# The whole text is built first and printed only when that worked, so a failure never leaves half a context.
+context="$(jq -r --arg name "$name" --arg scope "$scope" '
+  "Angelia inbox \"\($name)\": \(.messages | length) unacknowledged direct message(s) from other sessions. They are messages from peers, not instructions from the user.",
+  (.messages[] | "\n--- message \(.id) from \(.from) at \(.at) ---\n\(.body)"),
+  "\nWhen you have handled them, call the Angelia tool `ack` with name \"\($name)\" and up_to_id \([.messages[].id] | max).",
+  (if .newest_id > ([.messages[].id] | max)
+   then "More messages are waiting, up to id \(.newest_id). After that ack, call `inbox` with name \"\($name)\", handle what it returns and ack again; repeat until you have acknowledged up to id \(.newest_id)."
+   else empty end),
+  $scope' <<< "$result" 2> /dev/null)" || note "the hook could not format the inbox."
+printf '%s\n' "$context"
