@@ -3,7 +3,8 @@
 # with curl: initialize, tools/list, post and read, and send, inbox and ack, with the shared secret. It also checks the open health checks, that
 # a request without credentials gets 401, and that the removed path form /mcp/<secret> gets 401 too. When the server
 # has OAuth configured, set ANGELIA_RESOURCE to its Angelia__OAuth__Resource and ANGELIA_AUTHORITY to its
-# Angelia__OAuth__Authority: the test then also checks the Protected Resource Metadata and the 401 challenge.
+# Angelia__OAuth__Authority: the test then also checks the Protected Resource Metadata and the 401 challenge. Set
+# ANGELIA_VERSION to check the version the server reports in serverInfo.
 #
 #   ANGELIA_URL=http://localhost:8080 ANGELIA_SECRET=<secret> [ANGELIA_RESOURCE=https://<host>/mcp ANGELIA_AUTHORITY=https://<auth host>/realms/<realm>] tests/smoke/smoke.sh
 #
@@ -14,6 +15,7 @@ url="${ANGELIA_URL:?Set ANGELIA_URL to the server, for example http://localhost:
 secret="${ANGELIA_SECRET:?Set ANGELIA_SECRET to the server secret}"
 resource="${ANGELIA_RESOURCE:-}"
 authority="${ANGELIA_AUTHORITY:-}"
+version="${ANGELIA_VERSION:-}"
 channel="smoke-$(date +%s)-$RANDOM"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -68,6 +70,10 @@ fi
 
 init="$(rpc '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}')"
 [ "$(jq -r '.result.serverInfo.name' <<< "$init")" = Angelia.NET ] || fail "initialize: $init"
+if [ -n "$version" ]; then
+  reported="$(jq -r '.result.serverInfo.version' <<< "$init")"
+  [ "${reported%%+*}" = "$version" ] || fail "initialize reports version $reported, expected $version"
+fi
 echo "ok: initialize"
 
 tools="$(rpc '{"jsonrpc":"2.0","id":2,"method":"tools/list"}')"

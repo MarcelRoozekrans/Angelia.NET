@@ -14,6 +14,9 @@
 FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute-aot AS build
 # Set by BuildKit to the architecture of the image being built.
 ARG TARGETARCH
+# The version the server reports to MCP clients in serverInfo. The release workflow passes the release version; any
+# other build reports 0.0.0-dev.
+ARG VERSION=0.0.0-dev
 WORKDIR /source
 COPY global.json Directory.Build.props Directory.Packages.props .editorconfig ./
 COPY src/ src/
@@ -22,7 +25,10 @@ RUN case "$TARGETARCH" in \
       arm64) rid=linux-arm64 ;; \
       *) echo "No Native AOT build for architecture '$TARGETARCH'." >&2; exit 1 ;; \
     esac \
-    && dotnet publish src/Angelia.NET -c Release -r "$rid" -o /app
+    && case "$VERSION" in \
+      *[!0-9A-Za-z.+-]*|'') echo "VERSION '$VERSION' is not a version." >&2; exit 1 ;; \
+    esac \
+    && dotnet publish src/Angelia.NET -c Release -r "$rid" -o /app -p:Version="$VERSION"
 
 FROM mcr.microsoft.com/dotnet/runtime-deps:10.0-resolute-chiseled
 WORKDIR /app
