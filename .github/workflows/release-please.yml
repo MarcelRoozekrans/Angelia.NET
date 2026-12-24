@@ -138,6 +138,7 @@ jobs:
         run: |
           set -o pipefail
           docker build --progress plain -t "$IMAGE:$VERSION" \
+            --build-arg VERSION="$VERSION" \
             --label org.opencontainers.image.source=https://github.com/MarcelRoozekrans/Angelia.NET \
             --label org.opencontainers.image.version="$VERSION" \
             --label org.opencontainers.image.revision="$(git rev-parse HEAD)" \

@@ -128,7 +128,7 @@ jobs:
       - name: Build the image
         run: |
           set -o pipefail
-          docker build --progress plain -t angelia-net:ci . 2>&1 | tee build.log
+          docker build --progress plain --build-arg VERSION=0.0.0-ci -t angelia-net:ci . 2>&1 | tee build.log
           if grep -E '(warning|error) (IL|CS|AOT)[0-9]+' build.log; then
             echo "::error::The Native AOT publish in the image reported AOT, trimming or compiler warnings." >&2
             exit 1
@@ -179,6 +179,7 @@ jobs:
       - name: Run the smoke test against the container
         env:
           ANGELIA_URL: http://localhost:8080
+          ANGELIA_VERSION: 0.0.0-ci
         run: tests/smoke/smoke.sh
 
       - name: Run the inbox hook test against the container
