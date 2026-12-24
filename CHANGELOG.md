@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.2.0...v0.3.0) (2026-12-24)
+
+
+### Features
+
+* deliver direct messages to sessions that are not listening ([#44](https://github.com/MarcelRoozekrans/Angelia.NET/issues/44)) ([422e8c2](https://github.com/MarcelRoozekrans/Angelia.NET/commit/422e8c28a5cb43aec1476a819d4037690dbb1660))
+
+
+### Documentation
+
+* note that the direct messages milestone ships as 0.3.0 ([#46](https://github.com/MarcelRoozekrans/Angelia.NET/issues/46)) ([d855a4c](https://github.com/MarcelRoozekrans/Angelia.NET/commit/d855a4cb6e95758736c2a60c6af7e4f466c86cf3))
+
 ## [0.2.0](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.1.0...v0.2.0) (2026-12-22)
 
 
