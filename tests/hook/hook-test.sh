@@ -92,6 +92,12 @@ output="$(run_hook ANGELIA_URL="$url" ANGELIA_NAME="$inbox" ANGELIA_SECRET="wron
 [ "$output" = "Angelia inbox: the server refused the secret (HTTP 401)." ] || fail "a wrong secret printed: $output"
 echo "ok: a refused secret gives one line and exit 0"
 
+for remote in http://example.com http://localhost@example.com http://127.0.0.1.example.com ftp://example.com; do
+  output="$(run_hook ANGELIA_URL="$remote" ANGELIA_NAME="$inbox" ANGELIA_SECRET="$secret")"
+  grep -q '^Angelia inbox: ANGELIA_URL must ' <<< "$output" || fail "the hook did not refuse $remote: $output"
+done
+echo "ok: the hook refuses plain http to another machine"
+
 output="$(run_hook ANGELIA_URL="$url" ANGELIA_NAME="$inbox")"
 [ "$(wc -l <<< "$output")" = 1 ] || fail "missing settings printed: $output"
 echo "ok: missing settings give one line and exit 0"

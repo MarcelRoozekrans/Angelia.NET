@@ -82,4 +82,21 @@ public sealed class InboxSignalsTests
         Assert.Empty(result);
         Assert.Equal(0, signals.Count);
     }
+
+    [Fact]
+    public async Task A_read_that_returns_items_after_the_deadline_still_ends_the_wait_with_nothing()
+    {
+        var signals = new InboxSignals();
+        async ValueTask<IReadOnlyList<DirectMessage>> IgnoresTheToken(CancellationToken _)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(400), CancellationToken.None);
+            return One;
+        }
+
+        var result = await signals.WaitAsync(new InboxAddress(null, "inbox"), IgnoresTheToken, TimeSpan.FromMilliseconds(100), CancellationToken.None)
+            .AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Empty(result);
+        Assert.Equal(0, signals.Count);
+    }
 }

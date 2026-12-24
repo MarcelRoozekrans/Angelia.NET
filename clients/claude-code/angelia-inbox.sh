@@ -24,6 +24,25 @@ subject="${ANGELIA_SUBJECT:-}"
 command -v curl > /dev/null && command -v jq > /dev/null || note "the hook needs curl and jq."
 url="${url%/}"
 
+# The secret goes in a header, so it may only cross the network encrypted: https, or plain http to this machine. The
+# host is read from the authority, after any user info, so http://localhost@example.com does not count as local.
+authority="${url#*://}"
+authority="${authority%%/*}"
+authority="${authority##*@}"
+case "$authority" in
+  \[*\]*) host="${authority%%]*}]" ;;
+  *) host="${authority%%:*}" ;;
+esac
+case "$url" in
+  https://*) ;;
+  http://*)
+    if [ "$host" != localhost ] && [ "$host" != '[::1]' ] && ! [[ "$host" =~ ^127(\.[0-9]{1,3}){3}$ ]]; then
+      note "ANGELIA_URL must use https unless it points to this machine, so the secret is never sent in the clear."
+    fi
+    ;;
+  *) note "ANGELIA_URL must start with https://." ;;
+esac
+
 if [ -n "$subject" ]; then
   arguments="$(jq -cn --arg n "$name" --arg s "$subject" '{name:$n,subject:$s}')"
 else

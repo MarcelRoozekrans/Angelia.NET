@@ -68,7 +68,10 @@ public abstract class WakeSignals<TKey>(IEqualityComparer<TKey> comparer)
                 }
 
                 var items = await read(deadline.Token).ConfigureAwait(false);
-                if (items.Count > 0)
+
+                // A read that finished after the deadline fired falls through to the cancelled sleep below, so the
+                // wait still ends with nothing; the items stay where they were for the next call.
+                if (items.Count > 0 && !deadline.IsCancellationRequested)
                 {
                     return items;
                 }

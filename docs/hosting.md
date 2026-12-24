@@ -26,6 +26,8 @@ docker run -d --name angelia -p 8080:8080 \
 
 Configure OAuth, the secret or both. The server refuses to start with neither, and with the OAuth settings only partly set.
 
+It needs PostgreSQL 15 or newer: the inbox table uses `UNIQUE NULLS NOT DISTINCT`. Check the server version before upgrading an existing deployment to 0.3, because an older server makes the migration fail at start-up.
+
 The server applies its database migrations at start-up, so the database user must be allowed to create tables in that database. Run one instance: `wait` and `inbox` are woken by in-process signals, so a second instance would not see posts and sends made through the first.
 
 ## Environment variables
