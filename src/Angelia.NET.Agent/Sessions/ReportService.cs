@@ -40,13 +40,18 @@ internal sealed class ReportService(
         var result = await api.ReportAsync(settings.Machine, session.Id, state, stoppingToken).ConfigureAwait(false);
         if (!result.IsSuccess)
         {
-            if (result.Error is not { Kind: HttpErrorKind.Status, StatusCode: HttpStatusCode.NotFound })
+            // Saying it again would not change these two, and would hold up the reports of other sessions.
+            switch (result.Error)
             {
-                return result.Error.Describe();
+                case { Kind: HttpErrorKind.Status, StatusCode: HttpStatusCode.NotFound }:
+                    AgentLog.UnknownSession(logger, session.Id);
+                    break;
+                case { Kind: HttpErrorKind.Status, StatusCode: HttpStatusCode.BadRequest }:
+                    AgentLog.ReportRefused(logger, session.Id, result.Error.Describe());
+                    break;
+                default:
+                    return result.Error.Describe();
             }
-
-            // There is nobody to tell. Saying it again would not change that.
-            AgentLog.UnknownSession(logger, session.Id);
         }
 
         session.Reported = state;

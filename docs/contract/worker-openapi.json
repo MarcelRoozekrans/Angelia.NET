@@ -22,7 +22,7 @@
         }
       ],
       "post": {
-        "summary": "Report that the agent on the machine is there, with the keys of its folders and its maximum number of sessions. A machine is offline after three intervals without a report.",
+        "summary": "Report that the agent on the machine is there, with the keys of its folders and its maximum number of sessions. A machine is offline after three intervals without a report. The answer lists its sessions that were last reported as running, and how long ago each posted its result.",
         "requestBody": {
           "required": true,
           "content": {
@@ -60,8 +60,41 @@
           }
         },
         "responses": {
-          "204": {
-            "description": "Done."
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sessions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "result_age_seconds": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "result_age_seconds"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "sessions"
+                  ]
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid.",

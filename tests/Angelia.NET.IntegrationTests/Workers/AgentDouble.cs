@@ -33,10 +33,11 @@ internal sealed class AgentDouble : IAsyncDisposable
 
     public Func<string, string?> OnStop { get; set; } = _ => """{"status":"stopped"}""";
 
-    public async Task BeatAsync(CancellationToken ct)
+    public async Task<JsonElement> BeatAsync(CancellationToken ct)
     {
         using var response = await _http.PostWorkerAsync(_machine, "heartbeat", WorkerRequests.Heartbeat, _key, ct);
         response.EnsureSuccessStatusCode();
+        return JsonElement.Parse(await response.Content.ReadAsStringAsync(ct));
     }
 
     /// <summary>Sends a heartbeat and starts answering requests.</summary>

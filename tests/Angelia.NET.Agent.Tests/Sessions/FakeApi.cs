@@ -16,8 +16,11 @@ internal sealed class FakeApi : IWorkerApi
     /// <summary>The status that the next reports get. Without one a report is fine.</summary>
     public ConcurrentQueue<HttpStatusCode> Answers { get; } = new();
 
-    public Task<UnitResult<HttpError>> HeartbeatAsync(string machine, HeartbeatRequest body, CancellationToken ct) =>
-        Task.FromResult(UnitResult<HttpError>.Success());
+    /// <summary>The sessions that the server takes for running.</summary>
+    public IReadOnlyList<RunningSession> Running { get; set; } = [];
+
+    public Task<Result<HeartbeatResponse, HttpError>> HeartbeatAsync(string machine, HeartbeatRequest body, CancellationToken ct) =>
+        Task.FromResult(Result<HeartbeatResponse, HttpError>.Success(new HeartbeatResponse(Running)));
 
     /// <summary>A null in the queue is a failed call.</summary>
     public async Task<Result<FetchResponse, HttpError>> FetchAsync(string machine, FetchRequest body, CancellationToken ct)

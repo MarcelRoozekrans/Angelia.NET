@@ -25,7 +25,7 @@ public sealed class HeartbeatTests(AngeliaFactory factory) : IClassFixture<Angel
         Assert.Equal([(AngeliaFactory.Machine, false, ""), (AngeliaFactory.OtherMachine, false, "")], await MachinesAsync(hub, ct));
 
         using var beat = await http.PostWorkerAsync(AngeliaFactory.Machine, "heartbeat", WorkerRequests.Heartbeat, factory.WorkerKey, ct);
-        Assert.Equal(HttpStatusCode.NoContent, beat.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, beat.StatusCode);
         Assert.Equal([(AngeliaFactory.Machine, true, "app,docs"), (AngeliaFactory.OtherMachine, false, "")], await MachinesAsync(hub, ct));
 
         time.Advance(TimeSpan.FromSeconds(44));

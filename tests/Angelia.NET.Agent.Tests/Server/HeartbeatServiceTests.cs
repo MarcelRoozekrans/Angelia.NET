@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using Angelia.NET.Agent.Configuration;
 using Angelia.NET.Agent.Server;
 using Microsoft.Extensions.Hosting;
@@ -14,7 +15,7 @@ public sealed class HeartbeatServiceTests
     [Fact]
     public async Task It_reports_the_folder_keys_with_the_worker_key()
     {
-        using var server = new FakeServer(_ => new HttpResponseMessage(HttpStatusCode.NoContent));
+        using var server = new FakeServer(_ => Fine());
 
         await RunAsync(server, () => server.Requests.Count >= 2);
 
@@ -32,7 +33,7 @@ public sealed class HeartbeatServiceTests
             1 or 2 => throw new HttpRequestException("Connection refused"),
             3 => new HttpResponseMessage(HttpStatusCode.Unauthorized),
             4 => new HttpResponseMessage(HttpStatusCode.BadGateway),
-            _ => new HttpResponseMessage(HttpStatusCode.NoContent),
+            _ => Fine(),
         });
 
         var lines = await RunAsync(server, () => server.Requests.Count >= 6);
@@ -59,6 +60,11 @@ public sealed class HeartbeatServiceTests
         Assert.Single(lines, l => l.Contains("status 302", StringComparison.Ordinal));
         Assert.All(server.Requests, r => Assert.Equal("localhost", r.Address.Host));
     }
+
+    private static HttpResponseMessage Fine() => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent("""{"sessions":[]}""", Encoding.UTF8, "application/json"),
+    };
 
     private static async Task<IReadOnlyCollection<string>> RunAsync(FakeServer server, Func<bool> until)
     {

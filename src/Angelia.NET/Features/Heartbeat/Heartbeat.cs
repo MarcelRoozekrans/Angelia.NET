@@ -1,7 +1,9 @@
+using System.Data.Async;
 using Angelia.NET.Common;
 using Angelia.NET.Security;
 using Angelia.NET.Workers;
 using ZeroAlloc.Inject;
+using ZeroAlloc.ORM;
 using ZeroAlloc.Results;
 
 namespace Angelia.NET.Features.Heartbeat;
@@ -10,7 +12,7 @@ namespace Angelia.NET.Features.Heartbeat;
 
 /// <summary>Records that the agent on <see cref="Machine"/> is there, and which folders it offers.</summary>
 public readonly record struct HeartbeatCommand(string Machine, IReadOnlyList<string> Folders, int MaxSessions, int IntervalSeconds)
-    : IRequest<UnitResult<WorkerFailure>>
+    : IRequest<Result<HeartbeatResult, WorkerFailure>>
 {
     public const int MinIntervalSeconds = 1;
 
@@ -27,34 +29,54 @@ public readonly record struct HeartbeatCommand(string Machine, IReadOnlyList<str
 /// <param name="IntervalSeconds">How often the agent reports; after three missed reports it counts as offline.</param>
 public sealed record HeartbeatRequest(IReadOnlyList<string> Folders, int MaxSessions, int IntervalSeconds);
 
+/// <summary>What the agent needs to keep its sessions right: which ones the server takes for running.</summary>
+/// <param name="Sessions">The sessions on this machine that were last reported as running.</param>
+public sealed record HeartbeatResult(IReadOnlyList<RunningSession> Sessions);
+
+/// <param name="Id">The id of the session.</param>
+/// <param name="ResultAgeSeconds">How long ago the last result was posted on its channel, or null when there is none.</param>
+public sealed record RunningSession(string Id, long? ResultAgeSeconds);
+
 [Scoped]
-public sealed class HeartbeatHandler(Machines machines) : IRequestHandler<HeartbeatCommand, UnitResult<WorkerFailure>>
+public sealed partial class HeartbeatHandler(IAsyncDbConnection conn, Machines machines) : IRequestHandler<HeartbeatCommand, Result<HeartbeatResult, WorkerFailure>>
 {
-    public ValueTask<UnitResult<WorkerFailure>> Handle(HeartbeatCommand cmd, CancellationToken ct)
+    public async ValueTask<Result<HeartbeatResult, WorkerFailure>> Handle(HeartbeatCommand cmd, CancellationToken ct)
     {
         if (cmd.IntervalSeconds is < HeartbeatCommand.MinIntervalSeconds or > HeartbeatCommand.MaxIntervalSeconds)
         {
-            return ValueTask.FromResult(UnitResult<WorkerFailure>.Failure(new WorkerFailure($"'interval_seconds' must be from {HeartbeatCommand.MinIntervalSeconds} to {HeartbeatCommand.MaxIntervalSeconds}.")));
+            return Result<HeartbeatResult, WorkerFailure>.Failure(new WorkerFailure($"'interval_seconds' must be from {HeartbeatCommand.MinIntervalSeconds} to {HeartbeatCommand.MaxIntervalSeconds}."));
         }
 
         if (cmd.Folders.Count is 0 or > HeartbeatCommand.MaxFolders)
         {
-            return ValueTask.FromResult(UnitResult<WorkerFailure>.Failure(new WorkerFailure($"'folders' must hold 1 to {HeartbeatCommand.MaxFolders} folder keys.")));
+            return Result<HeartbeatResult, WorkerFailure>.Failure(new WorkerFailure($"'folders' must hold 1 to {HeartbeatCommand.MaxFolders} folder keys."));
         }
 
         if (!cmd.Folders.All(f => WorkerNames.IsValid(f)))
         {
-            return ValueTask.FromResult(UnitResult<WorkerFailure>.Failure(new WorkerFailure($"Each of 'folders' must be a folder key: {WorkerNames.Rule}.")));
+            return Result<HeartbeatResult, WorkerFailure>.Failure(new WorkerFailure($"Each of 'folders' must be a folder key: {WorkerNames.Rule}."));
         }
 
         if (cmd.MaxSessions is < 1 or > HeartbeatCommand.MaxMaxSessions)
         {
-            return ValueTask.FromResult(UnitResult<WorkerFailure>.Failure(new WorkerFailure($"'max_sessions' must be from 1 to {HeartbeatCommand.MaxMaxSessions}.")));
+            return Result<HeartbeatResult, WorkerFailure>.Failure(new WorkerFailure($"'max_sessions' must be from 1 to {HeartbeatCommand.MaxMaxSessions}."));
         }
 
         machines.Beat(cmd.Machine, cmd.Folders, cmd.MaxSessions, TimeSpan.FromSeconds(cmd.IntervalSeconds));
-        return ValueTask.FromResult(UnitResult<WorkerFailure>.Success());
+        return Result<HeartbeatResult, WorkerFailure>.Success(
+            new HeartbeatResult(await ListRunningAsync(cmd.Machine, SessionMessages.ResultPattern, ct).ConfigureAwait(false)));
     }
+
+    // The age and not the time, so the clocks of the two machines do not have to agree.
+    [Query("""
+        SELECT s.id,
+          (SELECT GREATEST(0, EXTRACT(EPOCH FROM now() - max(m.posted_at)))::bigint
+           FROM messages m WHERE m.channel = s.channel AND m.body ~* @resultPattern HAVING max(m.posted_at) IS NOT NULL) AS result_age_seconds
+        FROM sessions s
+        WHERE s.machine = @machine AND s.status = 'running'
+        ORDER BY s.id
+        """)]
+    private partial Task<IReadOnlyList<RunningSession>> ListRunningAsync(string machine, string resultPattern, CancellationToken ct);
 }
 
 public static class HeartbeatEndpoint
@@ -70,9 +92,10 @@ public static class HeartbeatEndpoint
     public static void Map(IEndpointRouteBuilder endpoints) =>
         endpoints.MapWorkerPost(
             "heartbeat",
-            "Report that the agent on the machine is there, with the keys of its folders and its maximum number of sessions. A machine is offline after three intervals without a report.",
+            "Report that the agent on the machine is there, with the keys of its folders and its maximum number of sessions. A machine is offline after three intervals without a report. The answer lists its sessions that were last reported as running, and how long ago each posted its result.",
             WorkerJsonContext.Default.HeartbeatRequest,
             Limits,
+            WorkerJsonContext.Default.HeartbeatResult,
             static (context, machine, request) => context.RequestServices.GetRequiredService<IMediator>()
                 .Send(new HeartbeatCommand(machine, request.Folders, request.MaxSessions, request.IntervalSeconds), context.RequestAborted));
 }

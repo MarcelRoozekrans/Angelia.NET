@@ -1,7 +1,8 @@
 using System.Net;
 using Angelia.NET.Agent.Server;
 using Angelia.NET.Agent.Sessions;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace Angelia.NET.Agent.Tests.Sessions;
@@ -61,6 +62,113 @@ public sealed class ServicesTests : IDisposable
         Assert.Equal(("gone", new SessionReport("stopped")), Assert.Single(_api.Reports));
     }
 
+    [Fact]
+    public async Task A_session_whose_process_ends_is_reported_as_stopped_without_a_request_and_leaves_nothing_behind()
+    {
+        _claude.Behave("setsid nohup sleep 601 > /dev/null 2>&1 &\n" + StandIn.Ready.Replace("sleep 600", "sleep 1", StringComparison.Ordinal));
+        _api.Requests.Enqueue(Spawn(_a1));
+
+        await RunAsync(async manager =>
+        {
+            await UntilReportedAsync(_a1, "running");
+            await UntilAsync(() => manager.Sessions.Count == 0);
+        });
+
+        Assert.Equal("stopped", _api.Reports.Last().Report.Status);
+        Assert.Empty(StandIn.Processes(_a1));
+    }
+
+    [Fact]
+    public async Task Sessions_outlive_the_agent_and_a_new_run_reports_what_runs_and_what_is_gone()
+    {
+        _api.Requests.Enqueue(Spawn(_a1));
+        _api.Requests.Enqueue(Spawn(_a2));
+        await RunAsync(async _ =>
+        {
+            await UntilReportedAsync(_a1, "running");
+            await UntilReportedAsync(_a2, "running");
+        });
+        var processes = StandIn.Processes(_a1);
+        Assert.Equal(2, processes.Count);
+        foreach (var pid in StandIn.Processes(_a2))
+        {
+            _ = Native.Kill(pid, Native.SigKill);
+        }
+
+        _api.Reports.Clear();
+        _api.Running = [new RunningSession(_a1, null), new RunningSession(_a2, null)];
+
+        await RunAsync(async manager =>
+        {
+            await UntilReportedAsync(_a1, "running");
+            await UntilReportedAsync(_a2, "stopped");
+            Assert.Equal(processes, StandIn.Processes(_a1));
+            Assert.Contains(manager.Sessions, s => string.Equals(s.Id, _a1, StringComparison.Ordinal));
+
+            // It can still be stopped.
+            _api.Requests.Enqueue(new FetchResponse([], [_a1]));
+            await UntilReportedAsync(_a1, "stopped");
+        });
+
+        Assert.Equal("https://claude.ai/code/session_test", _api.Reports.First(r => string.Equals(r.Id, _a1, StringComparison.Ordinal)).Report.Link);
+        Assert.Empty(StandIn.Processes(_a1));
+    }
+
+    [Fact]
+    public async Task A_session_that_was_starting_when_the_agent_ended_is_followed_to_its_start()
+    {
+        _claude.Behave("sleep 3; " + StandIn.Ready);
+        _api.Requests.Enqueue(Spawn(_a1));
+        await RunAsync(_ => UntilAsync(() => _claude.WasStarted(_a1)));
+        Assert.Empty(_api.Reports);
+
+        await RunAsync(_ => UntilReportedAsync(_a1, "running"));
+
+        Assert.Equal("running", Assert.Single(_api.Reports).Report.Status);
+    }
+
+    [Fact]
+    public async Task A_session_is_stopped_once_its_result_is_older_than_the_time_out()
+    {
+        _api.Requests.Enqueue(Spawn(_a1));
+        _api.Requests.Enqueue(Spawn(_a2));
+
+        await RunAsync(
+            async manager =>
+            {
+                await UntilReportedAsync(_a1, "running");
+                await UntilReportedAsync(_a2, "running");
+                _api.Running = [new RunningSession(_a1, 60), new RunningSession(_a2, 59)];
+                await UntilReportedAsync(_a1, "stopped");
+                await Task.Delay(TimeSpan.FromSeconds(1.5), _cts.Token);
+                Assert.Equal("running", Assert.Single(manager.Sessions).State.Status);
+            },
+            resultTimeout: TimeSpan.FromSeconds(60));
+
+        Assert.Empty(StandIn.Processes(_a1));
+        Assert.NotEmpty(StandIn.Processes(_a2));
+    }
+
+    [Fact]
+    public async Task A_link_that_comes_later_is_reported_and_a_session_without_one_runs_all_the_same()
+    {
+        _claude.Behave("""echo '{}' > "$files/sessions/$$.json"; sleep 1; echo '{"bridgeSessionId":"session_late"}' > "$files/sessions/$$.json"; exec sleep 600""");
+        _api.Requests.Enqueue(Spawn(_a1));
+
+        await RunAsync(_ => UntilAsync(() => _api.Reports.Count == 2));
+
+        Assert.Equal([new SessionReport("running"), new SessionReport("running", "https://claude.ai/code/session_late")], _api.Reports.Select(r => r.Report));
+    }
+
+    [Fact]
+    public async Task A_report_that_the_server_refuses_does_not_hold_up_the_others()
+    {
+        _api.Answers.Enqueue(HttpStatusCode.BadRequest);
+        _api.Requests.Enqueue(new FetchResponse([], ["gone1", "gone2"]));
+
+        await RunAsync(manager => UntilAsync(() => _api.Reports.Count == 2 && manager.Sessions.Count == 0));
+    }
+
     private async Task UntilAsync(Func<bool> condition)
     {
         while (!condition())
@@ -69,17 +177,22 @@ public sealed class ServicesTests : IDisposable
         }
     }
 
-    private async Task RunAsync(Func<SessionManager, Task> test)
+    /// <summary>One run of the agent, from its start to its end, with every service it has.</summary>
+    private async Task RunAsync(Func<SessionManager, Task> test, TimeSpan? resultTimeout = null)
     {
-        var settings = _claude.Settings();
-        var manager = new SessionManager(
-            settings, _claude.Paths, StandIn.Timings, new Tmux(_claude.Paths), new FolderTrust(_claude.Paths), new ClaudeSessionFile(_claude.Paths), NullLogger<SessionManager>.Instance);
-        using var requests = new RequestService(_api, settings, manager, StandIn.Timings, NullLogger<RequestService>.Instance);
-        using var reports = new ReportService(_api, settings, manager, StandIn.Timings, TimeProvider.System, NullLogger<ReportService>.Instance);
-        await requests.StartAsync(_cts.Token);
-        await reports.StartAsync(_cts.Token);
-        await test(manager);
-        await requests.StopAsync(_cts.Token);
-        await reports.StopAsync(_cts.Token);
+        var settings = _claude.Settings() with { ResultTimeout = resultTimeout ?? TimeSpan.FromHours(24) };
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
+        AgentProgram.AddAgent(builder.Services, settings, _claude.Paths, new HttpClientHandler());
+        builder.Services.AddSingleton<IWorkerApi>(_api);
+        builder.Services.AddSingleton(StandIn.Timings);
+        using var host = builder.Build();
+        await host.StartAsync(_cts.Token);
+        await test(host.Services.GetRequiredService<SessionManager>());
+        await host.StopAsync(_cts.Token);
     }
+
+    private static FetchResponse Spawn(string id) => new([new SpawnRequest(id, "app", "x", "g", null, "session-" + id)], []);
+
+    private Task UntilReportedAsync(string id, string status) => UntilAsync(() =>
+        _api.Reports.Any(r => string.Equals(r.Id, id, StringComparison.Ordinal) && string.Equals(r.Report.Status, status, StringComparison.Ordinal)));
 }

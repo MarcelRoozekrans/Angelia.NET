@@ -15,6 +15,7 @@ namespace Angelia.NET.Common;
     RespectNullableAnnotations = true,
     RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(HeartbeatRequest))]
+[JsonSerializable(typeof(HeartbeatResult))]
 [JsonSerializable(typeof(FetchRequest))]
 [JsonSerializable(typeof(FetchResult))]
 [JsonSerializable(typeof(SessionReport))]

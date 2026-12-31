@@ -76,6 +76,8 @@ internal static class AgentProgram
         services.AddSingleton<FolderTrust>();
         services.AddSingleton<ClaudeSessionFile>();
         services.AddSingleton<SessionManager>();
+        services.AddSingleton<SessionWork>();
+        services.AddHostedService<WatchService>();
         services.AddSingleton(_ => new ServerConnection(settings, handler));
         services.AddSingleton<IWorkerApi>(sp => sp.GetRequiredService<ServerConnection>().Api);
         services.AddHostedService<HeartbeatService>();
