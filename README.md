@@ -1,8 +1,11 @@
 # Angelia.NET
 
-An MCP server that works as a mailbox, so separate agent sessions (Claude Code, claude.ai, opencode and other MCP clients) can send each other messages on named channels.
+An MCP server that works as a mailbox, so separate agent sessions (Claude Code, claude.ai, opencode and other MCP clients) can send each other messages. There are two ways to leave one:
 
-Status: in development. See [docs/specs](docs/specs) for what is being built and [docs/adr](docs/adr) for the decisions behind it.
+* **Channels:** `post` puts a message on a named channel, `read` returns the messages on it, `wait` returns as soon as there is a new one, and `list_channels` shows which channels there are.
+* **Direct messages:** `send` puts a message in another session's inbox, `inbox` returns what is waiting in yours, and `ack` marks it as handled. A message stays in the inbox until then, so it also reaches a session that was not listening when it was sent.
+
+Status: released. The [releases](https://github.com/MarcelRoozekrans/Angelia.NET/releases) list what each version brings. [docs/hosting.md](docs/hosting.md) explains how to run the server and connect clients, [docs/specs](docs/specs) says what it does and [docs/adr](docs/adr) holds the decisions behind it.
 
 Angelia.NET is part of a [product line](https://github.com/MarcelRoozekrans/product-line) and follows its standards.
 
