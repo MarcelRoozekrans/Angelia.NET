@@ -48,7 +48,9 @@ public sealed partial class ReportSessionHandler(IAsyncDbConnection conn, Sessio
             return UnitResult<WorkerFailure>.Failure(new WorkerFailure($"'error' must be at most {SessionReport.MaxErrorLength} characters."));
         }
 
-        if (await UpdateAsync(cmd.Id, cmd.Machine, cmd.Status, cmd.Link, cmd.Error, ct).ConfigureAwait(false) == 0)
+        // PostgreSQL cannot store a NUL. The status matters more than the exact text, so that alone is no reason to refuse it.
+        var error = cmd.Error?.Replace("\0", "", StringComparison.Ordinal);
+        if (await UpdateAsync(cmd.Id, cmd.Machine, cmd.Status, cmd.Link, error, ct).ConfigureAwait(false) == 0)
         {
             return UnitResult<WorkerFailure>.Failure(new WorkerFailure("This machine has no such session.", StatusCodes.Status404NotFound));
         }
@@ -60,12 +62,13 @@ public sealed partial class ReportSessionHandler(IAsyncDbConnection conn, Sessio
     /// <summary>A hub shows the link to a person, so it leads to claude.ai and nowhere else.</summary>
     private static bool IsLink(string value) =>
         value.Length <= SessionReport.MaxLinkLength
+        && !value.Any(char.IsControl)
         && Uri.TryCreate(value, UriKind.Absolute, out var uri)
         && string.Equals(uri.GetLeftPart(UriPartial.Authority), ReportSessionCommand.LinkOrigin, StringComparison.Ordinal);
 
     [Command("""
         UPDATE sessions
-        SET status = @status, link = COALESCE(@link, link), error = @error
+        SET status = @status, link = COALESCE(@link, link), error = @error, reported_at = now(), unreported = false
         WHERE id = @id AND machine = @machine AND spawn_fetched_at IS NOT NULL
         """)]
     private partial Task<int> UpdateAsync(string id, string machine, string status, string? link, string? error, CancellationToken ct);
@@ -78,7 +81,7 @@ public static class ReportSessionEndpoint
     private static readonly string Limits = $$"""
         {
           "status": { "enum": ["{{SessionStatus.Starting}}", "{{SessionStatus.Running}}", "{{SessionStatus.Failed}}", "{{SessionStatus.Stopped}}"] },
-          "link": { "pattern": "^{{ReportSessionCommand.LinkOrigin}}/", "maxLength": {{SessionReport.MaxLinkLength}} },
+          "link": { "pattern": "^{{ReportSessionCommand.LinkOrigin.Replace(".", "[.]", StringComparison.Ordinal)}}/", "maxLength": {{SessionReport.MaxLinkLength}} },
           "error": { "maxLength": {{SessionReport.MaxErrorLength}} }
         }
         """;

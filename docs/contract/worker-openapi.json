@@ -286,7 +286,7 @@
                       "null"
                     ],
                     "default": null,
-                    "pattern": "^https://claude.ai/",
+                    "pattern": "^https://claude[.]ai/",
                     "maxLength": 300
                   },
                   "error": {

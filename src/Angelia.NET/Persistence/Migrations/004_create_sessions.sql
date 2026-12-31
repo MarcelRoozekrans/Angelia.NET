@@ -4,6 +4,9 @@
 --
 -- spawn_fetched_at and stop_fetched_at are set in the statement that hands the request to the agent, so a request is
 -- handed over at most once, also when the agent reconnects or the server restarts.
+--
+-- unreported marks a failed session that the server gave up on because its agent said nothing for too long. It may run
+-- all the same, so a stop still goes to the agent.
 CREATE TABLE sessions (
   id text PRIMARY KEY,
   owner_sub text NOT NULL,
@@ -18,6 +21,8 @@ CREATE TABLE sessions (
   link text NULL,
   started_at timestamptz NOT NULL DEFAULT now(),
   spawn_fetched_at timestamptz NULL,
+  reported_at timestamptz NULL,
+  unreported boolean NOT NULL DEFAULT false,
   stop_requested_at timestamptz NULL,
   stop_fetched_at timestamptz NULL,
   CHECK ((goal IS NULL) <> (prompt IS NULL))

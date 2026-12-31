@@ -206,6 +206,56 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task A_session_that_the_server_gave_up_on_can_still_be_stopped()
+    {
+        await _agent.StartAsync(Ct);
+        await ExecuteAsync("""
+            INSERT INTO sessions (id, owner_sub, machine, folder, name, prompt, channel, status, started_at, spawn_fetched_at) VALUES
+              ('silent', 'user-1', 'machine-one', 'app', 'a', 'x', 'session-silent', 'starting', now() - interval '400 seconds', now() - interval '301 seconds')
+            """);
+        Assert.Equal("failed", Assert.Single(await SessionsAsync()).GetProperty("status").GetString());
+
+        Assert.Equal("stopped", (await _hub.CallJsonAsync("stop_session", Id("silent"), Ct)).GetProperty("status").GetString());
+
+        Assert.Equal(["silent"], _agent.Stops);
+    }
+
+    [Fact]
+    public async Task A_spawn_whose_caller_went_away_is_taken_back()
+    {
+        await _agent.BeatAsync(Ct);
+        using var gone = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var spawn = _hub.CallAsync("spawn_session", Spawn(("prompt", "x")), gone.Token);
+        while ((await SessionsAsync()).Count == 0)
+        {
+            await Task.Delay(20, Ct);
+        }
+
+        await gone.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => spawn);
+
+        JsonElement session;
+        do
+        {
+            await Task.Delay(20, Ct);
+            session = Assert.Single(await SessionsAsync());
+        }
+        while (string.Equals(session.GetProperty("status").GetString(), "starting", StringComparison.Ordinal));
+
+        Assert.Contains("The call ended", session.GetProperty("error").GetString(), StringComparison.Ordinal);
+        Assert.Empty((await _agent.FetchAsync(0, Ct)).GetProperty("spawn").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task A_report_with_a_character_that_the_database_cannot_store_still_counts()
+    {
+        _agent.OnSpawn = _ => """{"status":"failed","error":"bad\u0000 output"}""";
+        await _agent.StartAsync(Ct);
+
+        Assert.Contains("bad output", (await _hub.CallAsync("spawn_session", Spawn(("prompt", "x")), Ct)).Text(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Another_subject_neither_sees_nor_stops_a_session()
     {
         await _agent.StartAsync(Ct);
@@ -253,6 +303,7 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
     [InlineData("""{"status":"running","link":"https://claude.ai.example/code"}""")]
     [InlineData("""{"status":"running","link":"https://user@claude.ai/code"}""")]
     [InlineData("""{"status":"running","link":"javascript:alert(1)"}""")]
+    [InlineData("""{"status":"running","link":"https://claude.ai/\u0000"}""")]
     public async Task An_invalid_report_is_refused(string json)
     {
         await _agent.StartAsync(Ct);
@@ -284,10 +335,11 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
     {
         await _agent.BeatAsync(Ct);
         await ExecuteAsync("""
-            INSERT INTO sessions (id, owner_sub, machine, folder, name, prompt, channel, status, started_at, spawn_fetched_at) VALUES
-              ('stale', 'user-1', 'machine-one', 'app', 'a', 'x', 'session-stale', 'starting', now() - interval '61 seconds', NULL),
-              ('silent', 'user-1', 'machine-one', 'app', 'b', 'x', 'session-silent', 'starting', now() - interval '400 seconds', now() - interval '301 seconds'),
-              ('recent', 'user-1', 'machine-one', 'app', 'c', 'x', 'session-recent', 'starting', now() - interval '400 seconds', now() - interval '200 seconds')
+            INSERT INTO sessions (id, owner_sub, machine, folder, name, prompt, channel, status, started_at, spawn_fetched_at, reported_at) VALUES
+              ('stale', 'user-1', 'machine-one', 'app', 'a', 'x', 'session-stale', 'starting', now() - interval '61 seconds', NULL, NULL),
+              ('silent', 'user-1', 'machine-one', 'app', 'b', 'x', 'session-silent', 'starting', now() - interval '400 seconds', now() - interval '301 seconds', NULL),
+              ('recent', 'user-1', 'machine-one', 'app', 'c', 'x', 'session-recent', 'starting', now() - interval '400 seconds', now() - interval '200 seconds', NULL),
+              ('reported', 'user-1', 'machine-one', 'app', 'd', 'x', 'session-reported', 'starting', now() - interval '400 seconds', now() - interval '400 seconds', now() - interval '10 seconds')
             """);
 
         Assert.Empty((await _agent.FetchAsync(0, Ct)).GetProperty("spawn").EnumerateArray());
@@ -298,6 +350,7 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
         Assert.Equal("failed", sessions["silent"].GetProperty("status").GetString());
         Assert.Contains("reported nothing", sessions["silent"].GetProperty("error").GetString(), StringComparison.Ordinal);
         Assert.Equal("starting", sessions["recent"].GetProperty("status").GetString());
+        Assert.Equal("starting", sessions["reported"].GetProperty("status").GetString());
 
         // The agent sees the process, so a late report wins over the guess.
         Assert.Equal(HttpStatusCode.NoContent, await _agent.ReportAsync("silent", """{"status":"running"}""", Ct));

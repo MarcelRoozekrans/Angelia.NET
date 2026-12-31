@@ -38,6 +38,7 @@ public sealed partial class SpawnSessionHandler(
     : IRequestHandler<SpawnSessionCommand, Result<SpawnSessionResult, string>>
 {
     private const string NotPickedUp = "The machine did not pick up the request, so nothing was started.";
+    private const string CallerGone = "The call ended before the machine picked up the request, so nothing was started.";
 
     public async ValueTask<Result<SpawnSessionResult, string>> Handle(SpawnSessionCommand cmd, CancellationToken ct)
     {
@@ -75,21 +76,41 @@ public sealed partial class SpawnSessionHandler(
                     $"The machine '{machine.Name}' is at its maximum of {machine.MaxSessions} sessions, so nothing was started. Stop a session first.");
             }
 
-            await InsertAsync(id, cmd.Owner, machine.Name, cmd.Folder, name, cmd.Goal, cmd.Prompt, channel, ct).ConfigureAwait(false);
+            // Not cancelled halfway, because then nobody would know whether there is a request.
+            await InsertAsync(id, cmd.Owner, machine.Name, cmd.Folder, name, cmd.Goal, cmd.Prompt, channel, CancellationToken.None).ConfigureAwait(false);
         }
 
         workers.Notify(machine.Name);
-        var state = await lifecycle.WaitAsync(id, static status => !string.Equals(status, SessionStatus.Starting, StringComparison.Ordinal), ct).ConfigureAwait(false);
-        if (string.Equals(state.Status, SessionStatus.Starting, StringComparison.Ordinal)
-            && await lifecycle.WithdrawAsync(id, SessionStatus.Failed, NotPickedUp, ct).ConfigureAwait(false))
-        {
-            return Result<SpawnSessionResult, string>.Failure(NotPickedUp);
-        }
-
+        var state = await StartedAsync(id, ct).ConfigureAwait(false);
         return string.Equals(state.Status, SessionStatus.Failed, StringComparison.Ordinal)
-            ? Result<SpawnSessionResult, string>.Failure($"The machine did not start the session: {state.Error ?? "it gave no reason."}")
+            ? Result<SpawnSessionResult, string>.Failure($"The session did not start. {state.Error ?? "The machine gave no reason."}")
             : Result<SpawnSessionResult, string>.Success(new SpawnSessionResult(id, channel, name, state.Status));
     }
+
+    /// <summary>What became of the request: the last state of the session, which failed when the request could be taken back.</summary>
+    private async ValueTask<SessionState> StartedAsync(string id, CancellationToken ct)
+    {
+        try
+        {
+            var state = await lifecycle.WaitAsync(id, static s => !IsStarting(s), ct).ConfigureAwait(false);
+            if (!IsStarting(state))
+            {
+                return state;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Nobody gets the id any more, so the session must not start when it still can be prevented.
+            await lifecycle.WithdrawAsync(id, SessionStatus.Failed, CallerGone, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+
+        // When it cannot be taken back, the agent has it, and may have reported on it since.
+        await lifecycle.WithdrawAsync(id, SessionStatus.Failed, NotPickedUp, CancellationToken.None).ConfigureAwait(false);
+        return await lifecycle.NowAsync(id, ct).ConfigureAwait(false);
+    }
+
+    private static bool IsStarting(SessionState state) => string.Equals(state.Status, SessionStatus.Starting, StringComparison.Ordinal);
 
     private static string? Refusal(SpawnSessionCommand cmd) => (cmd.Goal, cmd.Prompt) switch
     {

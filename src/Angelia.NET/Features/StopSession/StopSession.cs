@@ -32,7 +32,7 @@ public sealed partial class StopSessionHandler(IAsyncDbConnection conn, WorkerSi
             return Result<StopSessionResult, string>.Failure($"You did not start a session '{cmd.Id}'. list_sessions shows your sessions.");
         }
 
-        if (!SessionStatus.IsActive(session.Status))
+        if (new SessionState(session.Status, Error: null, session.Unreported).HasEnded)
         {
             return Result<StopSessionResult, string>.Success(new StopSessionResult(cmd.Id, session.Status));
         }
@@ -46,18 +46,18 @@ public sealed partial class StopSessionHandler(IAsyncDbConnection conn, WorkerSi
 
         await RequestStopAsync(cmd.Id, ct).ConfigureAwait(false);
         workers.Notify(session.Machine);
-        var state = await lifecycle.WaitAsync(cmd.Id, static status => !SessionStatus.IsActive(status), ct).ConfigureAwait(false);
+        var state = await lifecycle.WaitAsync(cmd.Id, static state => state.HasEnded, ct).ConfigureAwait(false);
         return Result<StopSessionResult, string>.Success(new StopSessionResult(cmd.Id, state.Status));
     }
 
-    [Query("SELECT machine, status FROM sessions WHERE id = @id AND owner_sub = @owner")]
+    [Query("SELECT machine, status, unreported FROM sessions WHERE id = @id AND owner_sub = @owner")]
     private partial Task<SessionRow?> FindAsync(string id, string owner, CancellationToken ct);
 
     // A call is a new request, also when an earlier one was fetched and its answer got lost.
     [Command("UPDATE sessions SET stop_requested_at = now(), stop_fetched_at = NULL WHERE id = @id")]
     private partial Task<int> RequestStopAsync(string id, CancellationToken ct);
 
-    private sealed record SessionRow(string Machine, string Status);
+    private sealed record SessionRow(string Machine, string Status, bool Unreported);
 }
 
 public static class StopSessionTool
