@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.3.1...v0.4.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* the hook clients/claude-code/angelia-inbox.sh reads ANGELIA_INBOX_KEY and no longer ANGELIA_SECRET, and ANGELIA_SUBJECT is required. Add a key for its inbox to the server configuration before the hook is updated on a machine.
+
+### Features
+
+* accept inbox keys that can only read one inbox ([#54](https://github.com/MarcelRoozekrans/Angelia.NET/issues/54)) ([e2c89c4](https://github.com/MarcelRoozekrans/Angelia.NET/commit/e2c89c451a159d454450cfe40636db792fe55cfd)), refs [#47](https://github.com/MarcelRoozekrans/Angelia.NET/issues/47)
+* read the inbox with an inbox key in the Claude Code hook ([#55](https://github.com/MarcelRoozekrans/Angelia.NET/issues/55)) ([0150ca5](https://github.com/MarcelRoozekrans/Angelia.NET/commit/0150ca538e693e2c29f9b7558b469cc677eb546d)), refs [#51](https://github.com/MarcelRoozekrans/Angelia.NET/issues/51)
+
 ## [0.3.1](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.3.0...v0.3.1) (2026-12-24)
 
 
