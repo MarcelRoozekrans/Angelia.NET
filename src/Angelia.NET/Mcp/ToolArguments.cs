@@ -15,6 +15,18 @@ public sealed class ToolArguments(IDictionary<string, JsonElement>? arguments)
 
     public string Errors => _errors is null ? string.Empty : string.Join(' ', _errors);
 
+    /// <summary>Refuses every argument that is not in <paramref name="names"/>, so a caller learns that a field it counts on does not exist.</summary>
+    public void AllowOnly(IReadOnlyList<string> names)
+    {
+        foreach (var name in arguments?.Keys ?? [])
+        {
+            if (!names.Contains(name, StringComparer.Ordinal))
+            {
+                AddError($"'{name}' is not a field of this tool. Its fields are: {string.Join(", ", names)}.");
+            }
+        }
+    }
+
     public string RequiredString(string name)
     {
         if (!TryGet(name, out var element))

@@ -6,7 +6,7 @@ namespace Angelia.NET.IntegrationTests;
 /// <summary>Requests to the worker endpoints, as the agent on a machine sends them.</summary>
 internal static class WorkerRequests
 {
-    public const string Heartbeat = """{"folders":["app","docs"],"interval_seconds":15}""";
+    public const string Heartbeat = """{"folders":["app","docs"],"max_sessions":2,"interval_seconds":15}""";
 
     /// <summary>Posts <paramref name="json"/> to <c>/workers/{machine}/{path}</c>, with a bearer header when <paramref name="bearer"/> is given.</summary>
     public static async Task<HttpResponseMessage> PostWorkerAsync(

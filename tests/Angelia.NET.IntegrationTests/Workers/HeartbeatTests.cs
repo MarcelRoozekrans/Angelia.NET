@@ -34,19 +34,22 @@ public sealed class HeartbeatTests(AngeliaFactory factory) : IClassFixture<Angel
         time.Advance(TimeSpan.FromSeconds(1));
         Assert.Equal((AngeliaFactory.Machine, false, "app,docs"), (await MachinesAsync(hub, ct))[0]);
 
-        using var again = await http.PostWorkerAsync(AngeliaFactory.Machine, "heartbeat", """{"folders":["new"],"interval_seconds":1}""", factory.WorkerKey, ct);
+        using var again = await http.PostWorkerAsync(AngeliaFactory.Machine, "heartbeat", """{"folders":["new"],"max_sessions":2,"interval_seconds":1}""", factory.WorkerKey, ct);
         Assert.Equal((AngeliaFactory.Machine, true, "new"), (await MachinesAsync(hub, ct))[0]);
     }
 
     [Theory]
-    [InlineData("""{"folders":[],"interval_seconds":15}""", "'folders'")]
-    [InlineData("""{"folders":["a b"],"interval_seconds":15}""", "'folders'")]
-    [InlineData("""{"folders":["../etc"],"interval_seconds":15}""", "'folders'")]
-    [InlineData("""{"folders":["app"],"interval_seconds":0}""", "'interval_seconds'")]
-    [InlineData("""{"folders":["app"],"interval_seconds":301}""", "'interval_seconds'")]
-    [InlineData("""{"folders":["app"]}""", "not the JSON")]
-    [InlineData("""{"folders":null,"interval_seconds":15}""", "not the JSON")]
-    [InlineData("""{"folders":[null],"interval_seconds":15}""", "'folders'")]
+    [InlineData("""{"folders":[],"max_sessions":2,"interval_seconds":15}""", "'folders'")]
+    [InlineData("""{"folders":["a b"],"max_sessions":2,"interval_seconds":15}""", "'folders'")]
+    [InlineData("""{"folders":["../etc"],"max_sessions":2,"interval_seconds":15}""", "'folders'")]
+    [InlineData("""{"folders":["app"],"max_sessions":2,"interval_seconds":0}""", "'interval_seconds'")]
+    [InlineData("""{"folders":["app"],"max_sessions":2,"interval_seconds":301}""", "'interval_seconds'")]
+    [InlineData("""{"folders":["app"],"max_sessions":0,"interval_seconds":15}""", "'max_sessions'")]
+    [InlineData("""{"folders":["app"],"max_sessions":101,"interval_seconds":15}""", "'max_sessions'")]
+    [InlineData("""{"folders":["app"],"interval_seconds":15}""", "not the JSON")]
+    [InlineData("""{"folders":["app"],"max_sessions":2}""", "not the JSON")]
+    [InlineData("""{"folders":null,"max_sessions":2,"interval_seconds":15}""", "not the JSON")]
+    [InlineData("""{"folders":[null],"max_sessions":2,"interval_seconds":15}""", "'folders'")]
     [InlineData("""null""", "not the JSON")]
     [InlineData("""{""", "not the JSON")]
     public async Task An_invalid_heartbeat_gets_400_with_the_reason(string json, string reason)

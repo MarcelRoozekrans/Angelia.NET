@@ -231,7 +231,7 @@ A cloud or claude.ai session can't run the hook: its shell only reaches allowlis
 
 ## Machines
 
-A hub, such as a claude.ai chat, can see which machines are there with `list_machines`. An agent on each machine reports to the server with a worker key of its own. The server never connects to a machine: it holds no SSH key, no login and no worker key, only the hash of each key.
+A hub, such as a claude.ai chat, can start a Claude Code session on a machine with `spawn_session`, see its sessions with `list_sessions` and stop one with `stop_session`. `list_machines` shows which machines are there. An agent on each machine reports to the server and fetches its requests with a worker key of its own. The server never connects to a machine: it holds no SSH key, no login and no worker key, only the hash of each key.
 
 **Make a worker key**, one per machine:
 
@@ -247,7 +247,7 @@ Add the machine to the server's environment and restart the server:
   -e Angelia__Workers__0__Sha256="<sha256 of the key>" \
 ```
 
-A worker key can report for its own machine and nothing else. It cannot call an MCP tool, and the shared secret, an inbox key or an access token does not work in its place. The server refuses to start when an entry is not complete, a machine or a hash is listed twice, or a hash is also that of the shared secret or an inbox key. To revoke a key, replace its hash or remove its entry and restart the server.
+A worker key can report and fetch requests for its own machine and nothing else. It cannot call an MCP tool, and the shared secret, an inbox key or an access token does not work in its place. The server refuses to start when an entry is not complete, a machine or a hash is listed twice, or a hash is also that of the shared secret or an inbox key. To revoke a key, replace its hash or remove its entry and restart the server.
 
 **Allow a client.** The tools for machines need an access token, and only of an OAuth client in this list:
 
@@ -255,7 +255,9 @@ A worker key can report for its own machine and nothing else. It cannot call an 
   -e Angelia__Spawn__AllowedClients__0="<client id>" \
 ```
 
-The server compares it with the token's `azp` claim, which Keycloak fills with the client that signed in. Every session of one person signs in as the same user, so the client is what tells a claude.ai chat from a Claude Code session on a machine. Without the setting nobody can use these tools; with the shared secret or an inbox key they never work.
+The server compares it with the token's `azp` claim, which Keycloak fills with the client that signed in. Every session of one person signs in as the same user, so the client is what tells a claude.ai chat from a Claude Code session on a machine. Without the setting nobody can use these tools; with the shared secret or an inbox key they never work. A caller sees and stops only the sessions that its own user started.
+
+The channel of a session, `session-<id>`, is an ordinary channel: every caller that can use the channel tools can read it and post on it.
 
 A machine is online while its agent reports. It is offline when three reports in a row stay away, and after a restart of the server until its next report.
 
@@ -272,7 +274,7 @@ Both answer `Healthy` with 200 or `Unhealthy` with 503, and nothing else. Do not
 
 Put the server behind a reverse proxy that serves HTTPS, and send it the whole path.
 
-**Route `/workers/` too when machines have an agent.** The agents call `/workers/<machine>/...` on the same host. These paths hold no secret.
+**Route `/workers/` too when machines have an agent.** The agents call `/workers/<machine>/...` on the same host. These paths hold no secret. A call waits up to 50 seconds for a request, so the read timeout below holds for them too.
 
 **Keep masking `/mcp/` in the proxy's access logs.** The path form is removed, but a client that was not reconfigured keeps sending the secret in the URL, so a proxy that logs request paths writes it to disk. Angelia.NET keeps it out of its own logs and traces, but it cannot reach the proxy's logs. Configure the proxy to replace the segment after `/mcp/` before it logs the request, or to leave `/mcp/` requests out of the access log. Never log the `Authorization` header: it holds the secret, an inbox key, a worker key or an access token.
 

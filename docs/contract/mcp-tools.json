@@ -179,6 +179,74 @@
         "type": "object",
         "properties": {}
       }
+    },
+    {
+      "name": "spawn_session",
+      "description": "Start a Claude Code session on a machine from list_machines, in one of its folders. Give a goal, which the session works on turn after turn until it is met, or a prompt, which it does once. Returns the session's id and its channel. The session posts one message there that starts with 'Result: done', 'Result: failed' or 'Result: blocked'; with a prompt it can post one that starts with 'Waiting:' and a question first. Listen with wait on that channel, check list_sessions when nothing comes, and call stop_session when the work is done.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "machine": {
+            "type": "string",
+            "description": "The name of an online machine."
+          },
+          "folder": {
+            "type": "string",
+            "description": "The key of one of the machine's folders."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the session in the Claude app. Without it the server makes one from the folder.",
+            "maxLength": 60
+          },
+          "goal": {
+            "type": "string",
+            "description": "The condition the session works towards. It must be something the session can show, and can hold a limit such as 'or stop after 20 turns'.",
+            "maxLength": 3200
+          },
+          "prompt": {
+            "type": "string",
+            "description": "A task the session does once. It must not start with '/'.",
+            "maxLength": 20000
+          }
+        },
+        "required": [
+          "machine",
+          "folder"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_sessions",
+      "description": "List the sessions you started with spawn_session, newest first, at most 100: id, machine, folder, name, status (starting, running, failed or stopped), start time, channel, whether a result was posted there, the Remote Control link when there is one, and the error of a failed session.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "machine": {
+            "type": "string",
+            "description": "Only the sessions on this machine."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "stop_session",
+      "description": "Stop a session that you started with spawn_session: its process ends and its window closes. Returns its status, stopped once the machine confirmed. With another status the machine had not confirmed within half a minute; list_sessions shows when it did.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The session's id, from spawn_session or list_sessions."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
     }
   ]
 }
