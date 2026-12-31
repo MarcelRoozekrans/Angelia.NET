@@ -1,4 +1,6 @@
 using Angelia.NET.Persistence;
+using Angelia.NET.Security;
+using Angelia.NET.Workers;
 using ZeroAlloc.Mediator.Telemetry;
 using ZeroAlloc.Mediator.Validation;
 
@@ -12,7 +14,7 @@ public static class AngeliaServiceCollectionExtensions
     /// assembly at compile time, with no assembly scan and no reflection, so it is
     /// Native AOT safe. A new slice needs no line here.
     /// </summary>
-    public static IServiceCollection AddAngelia(this IServiceCollection services)
+    public static IServiceCollection AddAngelia(this IServiceCollection services, WorkerKeys workerKeys)
     {
         services.AddMediator()
                 .WithValidation()
@@ -33,6 +35,7 @@ public static class AngeliaServiceCollectionExtensions
         services.AddSingleton<SendGate>();
         services.AddSingleton<ChannelSignals>();
         services.AddSingleton<InboxSignals>();
+        services.AddSingleton(sp => new Machines(workerKeys, sp.GetService<TimeProvider>() ?? TimeProvider.System));
 
         return services;
     }

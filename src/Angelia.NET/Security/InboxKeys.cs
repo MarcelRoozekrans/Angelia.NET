@@ -76,17 +76,13 @@ public sealed class InboxKeys
     /// <summary>True when one of the keys is <paramref name="secret"/> itself.</summary>
     public bool Contains(SharedSecret secret) => Array.Exists(_entries, e => secret.HasHash(e.Hash));
 
-    private static byte[] Hash(IConfigurationSection entry)
-    {
-        var value = entry["Sha256"];
-        if (value?.Length != SHA256.HashSizeInBytes * 2 || !value.All(char.IsAsciiHexDigit))
-        {
-            throw new InvalidOperationException(
-                $"{Setting(entry, "Sha256")} must be the SHA-256 hash of an inbox key, as 64 hexadecimal digits, so the server refuses to start.");
-        }
+    /// <summary>True when <paramref name="hash"/> is the SHA-256 hash of one of the keys.</summary>
+    public bool HasHash(byte[] hash) => Array.Exists(_entries, e => CryptographicOperations.FixedTimeEquals(hash, e.Hash));
 
-        return Convert.FromHexString(value);
-    }
+    private static byte[] Hash(IConfigurationSection entry) =>
+        CredentialHash.Parse(entry["Sha256"])
+            ?? throw new InvalidOperationException(
+                $"{Setting(entry, "Sha256")} must be the SHA-256 hash of an inbox key, as 64 hexadecimal digits, so the server refuses to start.");
 
     private static string Required(IConfigurationSection entry, string name)
     {

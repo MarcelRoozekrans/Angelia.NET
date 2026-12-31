@@ -1,6 +1,7 @@
 using Angelia.NET.Features.Ack;
 using Angelia.NET.Features.Inbox;
 using Angelia.NET.Features.ListChannels;
+using Angelia.NET.Features.ListMachines;
 using Angelia.NET.Features.Post;
 using Angelia.NET.Features.Read;
 using Angelia.NET.Features.Send;
@@ -25,5 +26,6 @@ public static class McpTools
         SendTool.Tool,
         InboxTool.Tool,
         AckTool.Tool,
+        ListMachinesTool.Tool,
     ];
 }

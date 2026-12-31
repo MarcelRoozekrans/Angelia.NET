@@ -1,4 +1,5 @@
 using Angelia.NET.Common;
+using Angelia.NET.Features.Heartbeat;
 using Angelia.NET.Mcp;
 using Angelia.NET.Persistence;
 using Angelia.NET.Security;
@@ -28,9 +29,9 @@ builder.Services.AddHealthChecks().Add(new HealthCheckRegistration(
     HealthStatus.Unhealthy,
     [DatabaseHealthCheck.ReadyTag],
     DatabaseHealthCheck.Timeout));
-builder.Services.AddAngelia();
+builder.Services.AddAngelia(access.WorkerKeys);
 builder.Services.AddStorage(connectionString);
-builder.Services.AddAngeliaMcpServer(McpTools.All);
+builder.Services.AddAngeliaMcpServer(McpTools.All, access.SpawnClients);
 if (access.OAuth is { } oauth)
 {
     builder.Services.AddAccessTokens(oauth);
@@ -96,6 +97,7 @@ app.UseAccessGate(access);
 app.UseRouting();
 
 app.MapMcp("/mcp");
+HeartbeatEndpoint.Map(app);
 if (access.OAuth is { } resource)
 {
     app.MapProtectedResourceMetadata(resource);

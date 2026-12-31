@@ -3,6 +3,13 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Schema;
+using System.Text.Json.Serialization.Metadata;
+using Angelia.NET.Common;
+using Angelia.NET.Workers;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Angelia.NET.IntegrationTests.Contract;
@@ -10,9 +17,9 @@ namespace Angelia.NET.IntegrationTests.Contract;
 /// <summary>
 /// The interaction contract in <c>docs/contract/</c> (product-line ADR-262): the host's own
 /// <c>tools/list</c> result as <c>mcp-tools.json</c>, its Protected Resource Metadata as
-/// <c>oauth-protected-resource.json</c> with placeholders for the host names, and a README
-/// generated from both. The test
-/// regenerates both from a running host and fails when the committed files differ.
+/// <c>oauth-protected-resource.json</c> with placeholders for the host names, the endpoints for the agents on machines as
+/// <c>worker-openapi.json</c>, and a README generated from these. The test
+/// regenerates them from a running host and fails when the committed files differ.
 /// </summary>
 public sealed class ContractTests(AngeliaFactory factory) : IClassFixture<AngeliaFactory>
 {
@@ -26,11 +33,13 @@ public sealed class ContractTests(AngeliaFactory factory) : IClassFixture<Angeli
     {
         var toolsJson = await ListToolsJsonAsync();
         var metadataJson = await ProtectedResourceMetadataJsonAsync();
+        var workersJson = WorkerOpenApiJson();
         var files = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["mcp-tools.json"] = toolsJson,
             ["oauth-protected-resource.json"] = metadataJson,
-            ["README.md"] = Readme(toolsJson),
+            ["worker-openapi.json"] = workersJson,
+            ["README.md"] = Readme(toolsJson, workersJson),
         };
         var folder = Path.Combine(RepositoryRoot(), "docs", "contract");
 
@@ -55,7 +64,7 @@ public sealed class ContractTests(AngeliaFactory factory) : IClassFixture<Angeli
 
         using var document = JsonDocument.Parse(toolsJson);
         Assert.Equal(
-            ["ack", "inbox", "list_channels", "post", "read", "send", "wait"],
+            ["ack", "inbox", "list_channels", "list_machines", "post", "read", "send", "wait"],
             document.RootElement.GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).Order(StringComparer.Ordinal).ToList());
     }
 
@@ -96,6 +105,72 @@ public sealed class ContractTests(AngeliaFactory factory) : IClassFixture<Angeli
         return Indent(document.RootElement);
     }
 
+    /// <summary>The worker endpoints as an OpenAPI document, from the metadata of the endpoints that the host maps.</summary>
+    private string WorkerOpenApiJson()
+    {
+        var error = Content(WorkerJsonContext.Default.WorkerError);
+        var paths = new JsonObject();
+        foreach (var endpoint in factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.Metadata.GetMetadata<WorkerOperation>() is not null)
+            .OrderBy(e => e.RoutePattern.RawText, StringComparer.Ordinal))
+        {
+            var operation = endpoint.Metadata.GetRequiredMetadata<WorkerOperation>();
+            var responses = operation.Response is null
+                ? new JsonObject { ["204"] = new JsonObject { ["description"] = "Done." } }
+                : new JsonObject { ["200"] = new JsonObject { ["description"] = "Done.", ["content"] = Content(operation.Response) } };
+            responses["400"] = new JsonObject { ["description"] = "The request is not valid.", ["content"] = error.DeepClone() };
+            responses["401"] = new JsonObject { ["description"] = "No worker key." };
+            responses["403"] = new JsonObject { ["description"] = "The key of another machine.", ["content"] = error.DeepClone() };
+            var method = Assert.Single(endpoint.Metadata.GetRequiredMetadata<HttpMethodMetadata>().HttpMethods);
+            paths["/" + endpoint.RoutePattern.RawText!.TrimStart('/')] = new JsonObject
+            {
+                ["parameters"] = new JsonArray([.. endpoint.RoutePattern.Parameters.Select(p => new JsonObject
+                {
+                    ["name"] = p.Name,
+                    ["in"] = "path",
+                    ["required"] = true,
+                    ["schema"] = new JsonObject { ["type"] = "string" },
+                })]),
+                [method.ToLowerInvariant()] = new JsonObject
+                {
+                    ["summary"] = operation.Summary,
+                    ["requestBody"] = new JsonObject { ["required"] = true, ["content"] = Content(operation.Request, operation.Limits) },
+                    ["responses"] = responses,
+                },
+            };
+        }
+
+        var document = new JsonObject
+        {
+            ["openapi"] = "3.1.0",
+            ["info"] = new JsonObject { ["title"] = "Angelia.NET worker endpoints", ["version"] = "1" },
+            ["security"] = new JsonArray(new JsonObject { ["workerKey"] = new JsonArray() }),
+            ["paths"] = paths,
+            ["components"] = new JsonObject
+            {
+                ["securitySchemes"] = new JsonObject { ["workerKey"] = new JsonObject { ["type"] = "http", ["scheme"] = "bearer" } },
+            },
+        };
+        using var parsed = JsonDocument.Parse(document.ToJsonString());
+        return Indent(parsed.RootElement);
+    }
+
+    /// <summary>The JSON of <paramref name="type"/>, with the <see cref="WorkerOperation.Limits"/> added to its properties.</summary>
+    private static JsonObject Content(JsonTypeInfo type, string limits = "{}")
+    {
+        var schema = type.GetJsonSchemaAsNode(new JsonSchemaExporterOptions { TreatNullObliviousAsNonNullable = true });
+        foreach (var (property, keywords) in JsonNode.Parse(limits)!.AsObject())
+        {
+            var target = schema["properties"]![property] ?? throw new InvalidOperationException($"The request has no '{property}'.");
+            foreach (var (keyword, value) in keywords!.AsObject())
+            {
+                target[keyword] = value!.DeepClone();
+            }
+        }
+
+        return new() { ["application/json"] = new JsonObject { ["schema"] = schema } };
+    }
+
     private static string Indent(JsonElement element)
     {
         using var stream = new MemoryStream();
@@ -114,7 +189,7 @@ public sealed class ContractTests(AngeliaFactory factory) : IClassFixture<Angeli
     }
 
     /// <summary>The human view over the files next to it, with the fixed ADR-262 heading for MCP tools.</summary>
-    private static string Readme(string toolsJson)
+    private static string Readme(string toolsJson, string workersJson)
     {
         using var document = JsonDocument.Parse(toolsJson);
         var text = new StringBuilder()
@@ -149,6 +224,19 @@ public sealed class ContractTests(AngeliaFactory factory) : IClassFixture<Angeli
             text.Append("| `").Append(tool.GetProperty("name").GetString()).Append("` | ")
                 .Append(Cell(tool.GetProperty("description").GetString()))
                 .Append(" | ").Append(arguments.Length == 0 ? "none" : arguments).Append(" |\n");
+        }
+
+        using var workers = JsonDocument.Parse(workersJson);
+        text.Append("\n## Endpoints for agents on machines\n\n")
+            .Append("The agent on a machine calls these with its worker key, for its own machine only, and no other credential works: ")
+            .Append("[worker-openapi.json](worker-openapi.json). They are not MCP tools.\n\n")
+            .Append("| Endpoint | Description |\n")
+            .Append("| --- | --- |\n");
+        foreach (var path in workers.RootElement.GetProperty("paths").EnumerateObject())
+        {
+            var operation = path.Value.EnumerateObject().Single(p => !p.NameEquals("parameters"));
+            text.Append("| `").Append(operation.Name.ToUpperInvariant()).Append(' ').Append(path.Name).Append("` | ")
+                .Append(Cell(operation.Value.GetProperty("summary").GetString())).Append(" |\n");
         }
 
         return text.ToString();

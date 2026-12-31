@@ -24,7 +24,7 @@ docker run -d --name angelia -p 8080:8080 \
   angelia-net
 ```
 
-Configure OAuth, the secret or both. The server refuses to start with neither, and with the OAuth settings only partly set. [Inbox keys](#inbox-keys) are extra: a server with only inbox keys refuses to start.
+Configure OAuth, the secret or both. The server refuses to start with neither, and with the OAuth settings only partly set. [Inbox keys](#inbox-keys) are extra: a server with only inbox keys refuses to start. [Worker keys](#machines) do not count either.
 
 It needs PostgreSQL 15 or newer: the inbox table uses `UNIQUE NULLS NOT DISTINCT`. Check the server version before upgrading an existing deployment to 0.3, because an older server makes the migration fail at start-up.
 
@@ -41,6 +41,9 @@ The server applies its database migrations at start-up, so the database user mus
 | `Angelia__InboxKeys__<n>__Sha256` | per inbox key | The SHA-256 hash of the key, as 64 hexadecimal digits. Never the key itself. `<n>` numbers the entries from 0. See [Inbox keys](#inbox-keys). |
 | `Angelia__InboxKeys__<n>__Subject` | per inbox key | The subject whose inbox the key reads: the user id of the Keycloak account. |
 | `Angelia__InboxKeys__<n>__Name` | per inbox key | The name of the inbox the key reads. |
+| `Angelia__Workers__<n>__Name` | per machine | The name of a machine that may run sessions: 1 to 64 letters, digits, `-`, `_` or `.`, starting with a letter or digit. See [Machines](#machines). |
+| `Angelia__Workers__<n>__Sha256` | per machine | The SHA-256 hash of the machine's worker key, as 64 hexadecimal digits. Never the key itself. |
+| `Angelia__Spawn__AllowedClients__<n>` | no | The id of an OAuth client whose tokens may use the tools for machines. Without it nobody may. See [Machines](#machines). |
 | `ConnectionStrings__Postgres` | yes | The PostgreSQL connection string. |
 | `ASPNETCORE_HTTP_PORTS` | no | The port to listen on. The image sets 8080. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | no | An OTLP endpoint for traces and metrics. Without it nothing is exported. |
@@ -60,6 +63,8 @@ A request is let through with one of:
 * `Authorization: Bearer <access token>`, a token from the authorization server. Its signature must verify against a key from the issuer's JWKS, with an asymmetric algorithm; its `iss` must equal `Angelia__OAuth__Authority`, its `aud` must contain `Angelia__OAuth__Resource`, `exp` and `nbf` must hold with 30 seconds of clock skew, and `groups` must contain `Angelia__OAuth__RequiredGroup`. The keys are cached and fetched again, at most once a minute, for an unknown `kid` or once they are 5 minutes old, so a key rotation needs no restart and a withdrawn key stops being trusted within minutes. The JWKS the issuer serves is authoritative: an empty one withdraws every key. When the keys cannot be obtained, tokens get 401 and the secret still works. Only a network error, a failed status or a response that is not a JWKS, a JSON object with a `keys` array, counts as a failed fetch; keys already fetched then keep validating, so a token issued before the outage works until it expires or until an hour after the last successful fetch, whichever comes first. To revoke a key at once while the authorization server cannot be reached, unset the `Angelia__OAuth__*` settings and restart, so Angelia.NET accepts the secret only. That needs `Angelia__Secret` set, or the server refuses to start, and only clients that send the secret keep access; OAuth clients lose it until OAuth is back.
 * `Authorization: Bearer <secret>`, the shared secret, when it is configured.
 * `Authorization: Bearer <inbox key>`, a key from `Angelia__InboxKeys`, which can only read one inbox.
+
+A fourth credential, the worker key of a machine, works on the endpoints below `/workers` only, and nothing else works there. See [Machines](#machines).
 
 The path form `https://<host>/mcp/<secret>` of 0.1 is removed: it gets 401, also with the right secret.
 
@@ -223,6 +228,37 @@ A cloud or claude.ai session can't run the hook: its shell only reaches allowlis
 
 `inbox` returns at most 50 messages. `newest_id` bounds the turn: a sender that keeps sending cannot keep a session draining, and what arrives after the last batch waits for the next turn.
 
+
+## Machines
+
+A hub, such as a claude.ai chat, can see which machines are there with `list_machines`. An agent on each machine reports to the server with a worker key of its own. The server never connects to a machine: it holds no SSH key, no login and no worker key, only the hash of each key.
+
+**Make a worker key**, one per machine:
+
+```sh
+key="$(openssl rand -hex 32)"                              # goes to the machine
+printf %s "$key" | sha256sum | cut -d ' ' -f 1             # goes to the server's configuration
+```
+
+Add the machine to the server's environment and restart the server:
+
+```sh
+  -e Angelia__Workers__0__Name="<machine>" \
+  -e Angelia__Workers__0__Sha256="<sha256 of the key>" \
+```
+
+A worker key can report for its own machine and nothing else. It cannot call an MCP tool, and the shared secret, an inbox key or an access token does not work in its place. The server refuses to start when an entry is not complete, a machine or a hash is listed twice, or a hash is also that of the shared secret or an inbox key. To revoke a key, replace its hash or remove its entry and restart the server.
+
+**Allow a client.** The tools for machines need an access token, and only of an OAuth client in this list:
+
+```sh
+  -e Angelia__Spawn__AllowedClients__0="<client id>" \
+```
+
+The server compares it with the token's `azp` claim, which Keycloak fills with the client that signed in. Every session of one person signs in as the same user, so the client is what tells a claude.ai chat from a Claude Code session on a machine. Without the setting nobody can use these tools; with the shared secret or an inbox key they never work.
+
+A machine is online while its agent reports. It is offline when three reports in a row stay away, and after a restart of the server until its next report.
+
 ## Health checks
 
 | Path | Healthy when | Use it for |
@@ -236,7 +272,9 @@ Both answer `Healthy` with 200 or `Unhealthy` with 503, and nothing else. Do not
 
 Put the server behind a reverse proxy that serves HTTPS, and send it the whole path.
 
-**Keep masking `/mcp/` in the proxy's access logs.** The path form is removed, but a client that was not reconfigured keeps sending the secret in the URL, so a proxy that logs request paths writes it to disk. Angelia.NET keeps it out of its own logs and traces, but it cannot reach the proxy's logs. Configure the proxy to replace the segment after `/mcp/` before it logs the request, or to leave `/mcp/` requests out of the access log. Never log the `Authorization` header: it holds the secret, an inbox key or an access token.
+**Route `/workers/` too when machines have an agent.** The agents call `/workers/<machine>/...` on the same host. These paths hold no secret.
+
+**Keep masking `/mcp/` in the proxy's access logs.** The path form is removed, but a client that was not reconfigured keeps sending the secret in the URL, so a proxy that logs request paths writes it to disk. Angelia.NET keeps it out of its own logs and traces, but it cannot reach the proxy's logs. Configure the proxy to replace the segment after `/mcp/` before it logs the request, or to leave `/mcp/` requests out of the access log. Never log the `Authorization` header: it holds the secret, an inbox key, a worker key or an access token.
 
 `wait`, and `inbox` with a timeout, hold a request open for up to 50 seconds, so the proxy's read timeout for `/mcp` must be longer than that.
 

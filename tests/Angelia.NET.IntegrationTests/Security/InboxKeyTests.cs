@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using Angelia.NET.Mcp;
 using Angelia.NET.Security;
 using Microsoft.AspNetCore.Hosting;
 using Npgsql;
@@ -100,8 +101,10 @@ public sealed class InboxKeyTests(AngeliaFactory factory) : IClassFixture<Angeli
         Assert.Equal(before, await SnapshotAsync(ct), StringComparer.Ordinal);
 
         // The same arguments work with the secret and do change something, so the key was refused
-        // for being a key and the snapshot sees a change.
-        foreach (var tool in tools)
+        // for being a key and the snapshot sees a change. The tools for sessions refuse the secret
+        // too; SpawnClientsTests covers those.
+        var hubTools = McpTools.All.Where(t => t.SpawnClientsOnly).Select(t => t.Definition.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var tool in tools.Where(t => !hubTools.Contains(t.Name)))
         {
             var result = await secret.CallAsync(tool.Name, ValidArguments(tool.JsonSchema), ct);
 

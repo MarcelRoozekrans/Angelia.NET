@@ -26,4 +26,8 @@ public sealed class McpToolsTests
     [Fact]
     public void Only_inbox_is_open_to_inbox_keys() =>
         Assert.Equal(["inbox"], McpTools.All.Where(t => t.OpenToInboxKeys).Select(t => t.Definition.Name), StringComparer.Ordinal);
+
+    [Fact]
+    public void The_tools_for_sessions_on_machines_are_only_for_the_allowed_clients() =>
+        Assert.Equal(["list_machines"], McpTools.All.Where(t => t.SpawnClientsOnly).Select(t => t.Definition.Name), StringComparer.Ordinal);
 }
