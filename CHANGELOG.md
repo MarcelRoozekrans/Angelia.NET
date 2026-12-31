@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.2](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.4.1...v0.4.2) (2026-12-31)
+
+
+### Features
+
+* add spawn_session, list_sessions and stop_session ([#71](https://github.com/MarcelRoozekrans/Angelia.NET/issues/71)) ([1194cda](https://github.com/MarcelRoozekrans/Angelia.NET/commit/1194cda68d2a334c6f34ba63f9ab450887bae27c)), refs [#61](https://github.com/MarcelRoozekrans/Angelia.NET/issues/61)
+* add the worker agent, which reports its machine to the server ([#73](https://github.com/MarcelRoozekrans/Angelia.NET/issues/73)) ([c91cc0e](https://github.com/MarcelRoozekrans/Angelia.NET/commit/c91cc0e172bd50046573171f540ca13d8edd9ae6)), refs [#62](https://github.com/MarcelRoozekrans/Angelia.NET/issues/62)
+
 ## [0.4.1](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.4.0...v0.4.1) (2026-12-31)
 
 
