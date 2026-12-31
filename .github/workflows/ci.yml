@@ -79,20 +79,22 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Publish the host as Native AOT
+      - name: Publish the host and the agent as Native AOT
         run: |
           set -o pipefail
           dotnet publish src/Angelia.NET -c Release -r linux-x64 -o artifacts/aot 2>&1 | tee publish.log
+          dotnet publish src/Angelia.NET.Agent -c Release -r linux-x64 -o artifacts/agent 2>&1 | tee -a publish.log
           if grep -E '(warning|error) (IL|CS|AOT)[0-9]+' publish.log; then
             echo "::error::The Native AOT publish reported AOT, trimming or compiler warnings." >&2
             exit 1
           fi
 
-      # Only a native executable was published, so the host cannot be running on the JIT.
+      # Only native executables were published, so neither can be running on the JIT.
       - name: Check the output is a native executable
         run: |
           file artifacts/aot/Angelia.NET | grep -q 'ELF 64-bit'
-          if ls artifacts/aot/*.dll > /dev/null 2>&1; then echo "Managed assemblies were published next to the binary." >&2; exit 1; fi
+          file artifacts/agent/Angelia.NET.Agent | grep -q 'ELF 64-bit'
+          if ls artifacts/aot/*.dll artifacts/agent/*.dll 2> /dev/null | grep -q .; then echo "Managed assemblies were published next to the binary." >&2; exit 1; fi
 
   # The container image: builds it from the Dockerfile, which publishes the host as Native AOT, checks that it refuses
   # to start without a secret, then starts it on PostgreSQL with every setting from environment variables and runs the

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Angelia.NET.Agent</RootNamespace>
+    <!-- An app, shipped as a binary with a release, never as a NuGet package. -->
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <!-- Ships as Native AOT, as the server does (product-line ADR-222). -->
+    <PublishAot>true</PublishAot>
+    <!-- For the source-generated calls into libc. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="ZeroAlloc.Rest" />
+    <PackageReference Include="ZeroAlloc.Rest.SystemTextJson" />
+    <PackageReference Include="ZeroAlloc.Results" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Angelia.NET.Agent.Tests" />
+    <InternalsVisibleTo Include="Angelia.NET.IntegrationTests" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The agent needs tmux and /proc; other systems are out of scope. -->
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1>linux</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>
