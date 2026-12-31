@@ -64,7 +64,7 @@ public sealed class ContractTests(AngeliaFactory factory) : IClassFixture<Angeli
 
         using var document = JsonDocument.Parse(toolsJson);
         Assert.Equal(
-            ["ack", "inbox", "list_channels", "list_machines", "post", "read", "send", "wait"],
+            ["ack", "inbox", "list_channels", "list_machines", "list_sessions", "post", "read", "send", "spawn_session", "stop_session", "wait"],
             document.RootElement.GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).Order(StringComparer.Ordinal).ToList());
     }
 
@@ -121,6 +121,11 @@ public sealed class ContractTests(AngeliaFactory factory) : IClassFixture<Angeli
             responses["400"] = new JsonObject { ["description"] = "The request is not valid.", ["content"] = error.DeepClone() };
             responses["401"] = new JsonObject { ["description"] = "No worker key." };
             responses["403"] = new JsonObject { ["description"] = "The key of another machine.", ["content"] = error.DeepClone() };
+            if (endpoint.RoutePattern.Parameters.Count > 1)
+            {
+                responses["404"] = new JsonObject { ["description"] = "This machine has no such session.", ["content"] = error.DeepClone() };
+            }
+
             var method = Assert.Single(endpoint.Metadata.GetRequiredMetadata<HttpMethodMetadata>().HttpMethods);
             paths["/" + endpoint.RoutePattern.RawText!.TrimStart('/')] = new JsonObject
             {

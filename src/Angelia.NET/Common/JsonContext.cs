@@ -3,9 +3,12 @@ using Angelia.NET.Features.Ack;
 using Angelia.NET.Features.Inbox;
 using Angelia.NET.Features.ListChannels;
 using Angelia.NET.Features.ListMachines;
+using Angelia.NET.Features.ListSessions;
 using Angelia.NET.Features.Post;
 using Angelia.NET.Features.Read;
 using Angelia.NET.Features.Send;
+using Angelia.NET.Features.SpawnSession;
+using Angelia.NET.Features.StopSession;
 using Angelia.NET.Features.Wait;
 using Angelia.NET.Security;
 
@@ -24,6 +27,9 @@ namespace Angelia.NET.Common;
 [JsonSerializable(typeof(InboxResult))]
 [JsonSerializable(typeof(AckResult))]
 [JsonSerializable(typeof(ListMachinesResult))]
+[JsonSerializable(typeof(SpawnSessionResult))]
+[JsonSerializable(typeof(StopSessionResult))]
+[JsonSerializable(typeof(ListSessionsResult))]
 [JsonSerializable(typeof(ProtectedResourceMetadata))]
 internal sealed partial class JsonContext : JsonSerializerContext
 {

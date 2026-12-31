@@ -20,9 +20,12 @@ The `tools/list` result of the MCP server at `/mcp`, over Streamable HTTP: [mcp-
 | `inbox` | Read your inbox: the direct messages not yet acknowledged with ack, oldest first, at most 50, and newest_id, the id of the inbox's newest message. Handle them, call ack with the highest id you handled, and call inbox again until you have acknowledged up to the newest_id of your first call. Returns at once by default; with timeout_seconds it waits up to that long for a message. | `name` (string, required), `timeout_seconds` (integer), `subject` (string) |
 | `list_channels` | List every channel with the id of its last message and its message count, newest activity first. | none |
 | `list_machines` | List the machines that can run a Claude Code session, each with whether it is online and the keys of the folders a session can be started in. Needs an access token of a client that is allowed to start sessions. | none |
+| `list_sessions` | List the sessions you started with spawn_session, newest first, at most 100: id, machine, folder, name, status (starting, running, failed or stopped), start time, channel, whether a result was posted there, the Remote Control link when there is one, and the error of a failed session. | `machine` (string) |
 | `post` | Post a message to a channel. Returns the message id. | `channel` (string, required), `from` (string, required), `body` (string, required) |
 | `read` | Read the messages of a channel with an id above after_id, oldest first. Does not block. | `channel` (string, required), `after_id` (integer), `limit` (integer) |
 | `send` | Send a direct message to another session's inbox, by the inbox name that session reads. It stays there until that session acknowledges it, so the session gets it at its next turn even if it is not listening now. Returns the message id. | `to` (string, required), `from` (string, required), `body` (string, required), `subject` (string) |
+| `spawn_session` | Start a Claude Code session on a machine from list_machines, in one of its folders. Give a goal, which the session works on turn after turn until it is met, or a prompt, which it does once. Returns the session's id and its channel. The session posts one message there that starts with 'Result: done', 'Result: failed' or 'Result: blocked'; with a prompt it can post one that starts with 'Waiting:' and a question first. Listen with wait on that channel, check list_sessions when nothing comes, and call stop_session when the work is done. | `machine` (string, required), `folder` (string, required), `name` (string), `goal` (string), `prompt` (string) |
+| `stop_session` | Stop a session that you started with spawn_session: its process ends and its window closes. Returns its status, stopped once the machine confirmed. With another status the machine had not confirmed within half a minute; list_sessions shows when it did. | `id` (string, required) |
 | `wait` | Long-poll a channel: returns as soon as a message with an id above after_id exists, or an empty list when timeout_seconds runs out. Call it again with the last id you saw to keep listening. | `channel` (string, required), `after_id` (integer), `timeout_seconds` (integer) |
 
 ## Endpoints for agents on machines
@@ -31,4 +34,6 @@ The agent on a machine calls these with its worker key, for its own machine only
 
 | Endpoint | Description |
 | --- | --- |
-| `POST /workers/{machine}/heartbeat` | Report that the agent on the machine is there, with the keys of its folders. A machine is offline after three intervals without a report. |
+| `POST /workers/{machine}/heartbeat` | Report that the agent on the machine is there, with the keys of its folders and its maximum number of sessions. A machine is offline after three intervals without a report. |
+| `POST /workers/{machine}/requests` | Take the open requests for the machine: sessions to start and sessions to stop. Each request is handed out once. Waits up to timeout_seconds, from 0 to 50, when there is none. |
+| `POST /workers/{machine}/sessions/{id}` | Report the status of a session on the machine, its Remote Control link and why it failed. The last report counts. |

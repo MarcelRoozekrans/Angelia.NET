@@ -19,8 +19,8 @@ public static class WorkerEndpoints
 
     /// <summary>
     /// Maps <c>POST /workers/{machine}/&lt;path&gt;</c>. <paramref name="handle"/> gets the machine of the key and the
-    /// request's JSON, and returns the result. An error is answered with 400. <paramref name="limits"/> are the
-    /// <see cref="WorkerOperation.Limits"/> that it checks, for the contract.
+    /// request's JSON. Success is answered with 204, and a failure with its status and message.
+    /// <paramref name="limits"/> are the <see cref="WorkerOperation.Limits"/> that it checks, for the contract.
     /// </summary>
     public static void MapWorkerPost<TRequest>(
         this IEndpointRouteBuilder endpoints,
@@ -28,7 +28,7 @@ public static class WorkerEndpoints
         string summary,
         JsonTypeInfo<TRequest> requestType,
         string limits,
-        Func<HttpContext, string, TRequest, ValueTask<UnitResult<string>>> handle)
+        Func<HttpContext, string, TRequest, ValueTask<UnitResult<WorkerFailure>>> handle)
         where TRequest : class =>
         endpoints.MapPost($"{Prefix}/{{{MachineParameter}}}/{path}", async context =>
         {
@@ -44,9 +44,37 @@ public static class WorkerEndpoints
             }
             else
             {
-                await RefuseAsync(context, StatusCodes.Status400BadRequest, result.Error).ConfigureAwait(false);
+                await RefuseAsync(context, result.Error.Status, result.Error.Message).ConfigureAwait(false);
             }
         }).WithMetadata(new WorkerOperation(summary, requestType, limits, Response: null));
+
+    /// <summary>As the overload without a response type, with the result's value answered as JSON with 200.</summary>
+    public static void MapWorkerPost<TRequest, TResponse>(
+        this IEndpointRouteBuilder endpoints,
+        string path,
+        string summary,
+        JsonTypeInfo<TRequest> requestType,
+        string limits,
+        JsonTypeInfo<TResponse> responseType,
+        Func<HttpContext, string, TRequest, ValueTask<Result<TResponse, WorkerFailure>>> handle)
+        where TRequest : class =>
+        endpoints.MapPost($"{Prefix}/{{{MachineParameter}}}/{path}", async context =>
+        {
+            if (await ReadAsync(context, requestType).ConfigureAwait(false) is not { } read)
+            {
+                return;
+            }
+
+            var result = await handle(context, read.Machine, read.Request).ConfigureAwait(false);
+            if (result.IsSuccess)
+            {
+                await context.Response.WriteAsJsonAsync(result.Value, responseType, cancellationToken: context.RequestAborted).ConfigureAwait(false);
+            }
+            else
+            {
+                await RefuseAsync(context, result.Error.Status, result.Error.Message).ConfigureAwait(false);
+            }
+        }).WithMetadata(new WorkerOperation(summary, requestType, limits, responseType));
 
     /// <summary>The machine and the JSON of a request, or null when it was refused and answered.</summary>
     private static async ValueTask<(string Machine, TRequest Request)?> ReadAsync<TRequest>(HttpContext context, JsonTypeInfo<TRequest> type)

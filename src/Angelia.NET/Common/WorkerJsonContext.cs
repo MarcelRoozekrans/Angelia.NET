@@ -1,5 +1,7 @@
 using System.Text.Json.Serialization;
+using Angelia.NET.Features.FetchRequests;
 using Angelia.NET.Features.Heartbeat;
+using Angelia.NET.Features.ReportSession;
 using Angelia.NET.Workers;
 
 namespace Angelia.NET.Common;
@@ -13,6 +15,9 @@ namespace Angelia.NET.Common;
     RespectNullableAnnotations = true,
     RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(HeartbeatRequest))]
+[JsonSerializable(typeof(FetchRequest))]
+[JsonSerializable(typeof(FetchResult))]
+[JsonSerializable(typeof(SessionReport))]
 [JsonSerializable(typeof(WorkerError))]
 internal sealed partial class WorkerJsonContext : JsonSerializerContext
 {

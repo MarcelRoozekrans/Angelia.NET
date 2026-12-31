@@ -23,13 +23,13 @@ public sealed class Machines(WorkerKeys keys, TimeProvider time)
         keys.Machines.Contains(name, StringComparer.Ordinal) ? Describe(name) : null;
 
     /// <summary>Records a heartbeat of <paramref name="name"/>, which replaces what it reported before.</summary>
-    public void Beat(string name, IReadOnlyList<string> folders, TimeSpan interval) =>
-        _reports[name] = new Report([.. folders], interval, time.GetTimestamp());
+    public void Beat(string name, IReadOnlyList<string> folders, int maxSessions, TimeSpan interval) =>
+        _reports[name] = new Report([.. folders], maxSessions, interval, time.GetTimestamp());
 
     private Machine Describe(string name) =>
         _reports.TryGetValue(name, out var report)
-            ? new Machine(name, time.GetElapsedTime(report.At) < report.Interval * MissedHeartbeats, report.Folders)
-            : new Machine(name, Online: false, []);
+            ? new Machine(name, time.GetElapsedTime(report.At) < report.Interval * MissedHeartbeats, report.Folders, report.MaxSessions)
+            : new Machine(name, Online: false, [], MaxSessions: 0);
 
-    private sealed record Report(string[] Folders, TimeSpan Interval, long At);
+    private sealed record Report(string[] Folders, int MaxSessions, TimeSpan Interval, long At);
 }

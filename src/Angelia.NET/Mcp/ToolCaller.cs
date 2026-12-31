@@ -16,6 +16,9 @@ public readonly record struct ToolCaller(string? Subject, bool ByToken, InboxKey
     /// <summary>The token subject claim, kept as Keycloak sends it because inbound claims are not mapped.</summary>
     public const string SubjectClaim = "sub";
 
+    /// <summary>The subject, for a tool with <see cref="McpTool.SpawnClientsOnly"/>: such a tool is only called for a token with one.</summary>
+    public string RequiredSubject => Subject ?? throw new InvalidOperationException("The caller has no subject.");
+
     /// <summary>The claim with the client a token was issued to.</summary>
     public const string ClientClaim = "azp";
 

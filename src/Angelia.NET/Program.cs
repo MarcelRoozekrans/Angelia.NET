@@ -1,5 +1,7 @@
 using Angelia.NET.Common;
+using Angelia.NET.Features.FetchRequests;
 using Angelia.NET.Features.Heartbeat;
+using Angelia.NET.Features.ReportSession;
 using Angelia.NET.Mcp;
 using Angelia.NET.Persistence;
 using Angelia.NET.Security;
@@ -98,6 +100,8 @@ app.UseRouting();
 
 app.MapMcp("/mcp");
 HeartbeatEndpoint.Map(app);
+FetchRequestsEndpoint.Map(app);
+ReportSessionEndpoint.Map(app);
 if (access.OAuth is { } resource)
 {
     app.MapProtectedResourceMetadata(resource);

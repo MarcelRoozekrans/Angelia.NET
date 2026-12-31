@@ -35,6 +35,11 @@ public static class AngeliaServiceCollectionExtensions
         services.AddSingleton<SendGate>();
         services.AddSingleton<ChannelSignals>();
         services.AddSingleton<InboxSignals>();
+        services.AddSingleton(SessionTimeouts.Default);
+        services.AddScoped<SessionLifecycle>();
+        services.AddSingleton<SpawnGate>();
+        services.AddSingleton<WorkerSignals>();
+        services.AddSingleton<SessionSignals>();
         services.AddSingleton(sp => new Machines(workerKeys, sp.GetService<TimeProvider>() ?? TimeProvider.System));
 
         return services;
