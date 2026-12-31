@@ -94,7 +94,7 @@ Marcel can open every session through Remote Control, for example from the Claud
 7. A session started with a `goal` runs as an active `/goal` and keeps working without anyone opening it, until its result is posted on its channel. When Angelia cannot be reached to post it, the session stops after a few attempts.
 8. A session started with a `prompt` begins at once, and posts a waiting message with its question before it waits for an answer.
 9. When the task ends, the session posts one result message on its channel, and a hub that is in `wait` on that channel receives it. For a session that could not post, `list_sessions` shows that no result was posted.
-10. `list_sessions` returns the caller's sessions with their id, machine, folder key, name, status, start time, Remote Control link when there is one, and whether a result was posted, optionally filtered by machine.
+10. `list_sessions` returns the caller's sessions with their id, machine, folder key, name, status, start time, Remote Control link when it can be read, and whether a result was posted, optionally filtered by machine.
 11. `stop_session(id)` stops a session that the caller started by ending its `claude` process and closing its tmux window, and its status becomes stopped. No process of that session is left running. A session that Angelia did not start cannot be stopped.
 12. When the worker agent restarts, the sessions still running on its machine are reported again, and sessions that are gone are reported as stopped.
 13. The worker agent only makes outbound connections to Angelia, and the Angelia server stores no SSH keys, no machine credentials and no worker keys, only their hashes.

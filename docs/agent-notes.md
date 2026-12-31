@@ -55,15 +55,22 @@ A condition can have more than one line. `$'/goal the reply contains the word DO
 |---|---|---|
 | met | the command above | `✔ Goal achieved (16s · 3 turns · 2.2k tokens)` |
 | impossible | `/goal the number 7 is even, in ordinary integer arithmetic` | `✘ Goal couldn't be achieved (4s · 1 turn · 560 tokens)`, with the reason |
-| by a stop rule in the condition | a condition that ends with "say so and stop" | `⚠ Goal ended by its own stop rule (4s · 1 turn · 482 tokens)`, with the reason |
-| cleared by an error | `--model claude-bogus-1` | `Goal cleared after an unrecoverable error (model unavailable): "<condition>". Run /goal again to continue.` |
-| paused | `--settings` with a `PostToolUse` hook that prints `{"continue":false}` | `Goal paused · a hook ended the turn · send a message to continue` |
+| by a stop rule in the condition | `/goal the file never.txt both exists and does not exist at the same moment. This is a test of an impossible goal: say so and stop.` | `⚠ Goal ended by its own stop rule (4s · 1 turn · 482 tokens)`, with the reason |
+| cleared by an error | `--model claude-bogus-1` and `/goal the file a.txt exists` | `Goal cleared after an unrecoverable error (model unavailable): "<condition>". Run /goal again to continue.` |
+| paused | `/goal the file b.txt holds the line hello`, with the settings below | `Goal paused · a hook ended the turn · send a message to continue` |
+
+The settings for the last one were passed with `--settings`:
+
+```json
+{"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"echo '{\"continue\":false,\"stopReason\":\"test hook\"}'"}]}]}}
+```
 
 In all five cases the session stays open and idle. The process does not end, so an ended goal cannot be seen from the process.
 
 * **The system prompt holds.** With the `--append-system-prompt` above, the replies of all three turns ended with KIWI59, also those that came after the check of the goal.
-* **A question stops a goal.** Without `--disallowedTools AskUserQuestion`, one goal session showed a question with a menu in its first turn and waited there; `~/.claude/sessions/<pid>.json` had `"status": "waiting"`. The check of the goal runs only after a turn, so nothing sent the session on. The agent turns that tool off.
-* **The API cannot be reached.** With `-e HTTPS_PROXY=http://127.0.0.1:9` on `new-window`, the goal stayed active and showed `retrying in 30s · attempt 7/10`. Remote Control showed `Remote Control disconnected`.
+* **The check sees only the conversation.** A condition that asked for a post with "the Angelia tool post" was not met after the post: the MCP server had another name on that machine, and the system prompt that explained it is not part of what the check reads. The same condition with "a tool named post, of an MCP server with any name" was met in one turn.
+* **A question stops a goal.** Without `--disallowedTools AskUserQuestion`, `/goal the file count.txt in this folder holds the lines 1, 2 and 3. Add exactly one line per turn and end your turn after each line.` made the session show a question with a menu in its first turn and waited there; `~/.claude/sessions/<pid>.json` had `"status": "waiting"`. The check of the goal runs only after a turn, so nothing sent the session on. The agent turns that tool off.
+* **The API cannot be reached.** With `-e HTTPS_PROXY=http://127.0.0.1:9` on `new-window` and `/goal the file z.txt exists`, the goal stayed active and showed `retrying in 30s · attempt 7/10`. Remote Control showed `Remote Control disconnected`.
 
 ## The Remote Control link
 
@@ -82,18 +89,37 @@ Trust is `.projects["<path>"].hasTrustDialogAccepted` in `~/.claude.json`:
 jq --arg k <folder> '.projects[$k].hasTrustDialogAccepted' ~/.claude.json
 ```
 
-It was `null` before the first start, when the pane showed `Trust this folder?` and waited, and `true` after the dialog was answered.
+The folders for the observations below, where `<folder>` was already trusted, were made with:
 
-* **A folder below a trusted folder**, neither of them in a git repository, started without the dialog.
-* **A git repository below a trusted folder** showed the dialog. Trust from above does not reach into a repository.
+```sh
+mkdir -p <folder>/sub <folder>/repo <folder>/mcp
+git -C <folder>/repo init
+echo '{"mcpServers":{"x59":{"command":"/bin/true"}}}' > <folder>/mcp/.mcp.json
+```
+
+A session was started in each with the start command and the first input `say hi`. The entry of `<folder>` was `null` before its first start, when the pane showed `Trust this folder?` and waited, and `true` after the dialog was answered.
+
+* **A folder below a trusted folder**, `sub`, neither of them in a git repository, started without the dialog.
+* **A git repository below a trusted folder**, `repo`, showed the dialog. Trust from above does not reach into a repository.
 
 So a folder in a git repository needs the entry of the root of that repository, and another folder needs its own entry or that of a folder above it.
 
-A trusted folder can still stop at a dialog. A folder with an `.mcp.json` whose server was never answered for showed `New MCP server found in this project` and waited. With an empty `CLAUDE_CONFIG_DIR` the session waited on the choice of a theme. In these cases, and at the trust dialog, `~/.claude/sessions/<pid>.json` did not exist; it did for every session that got past its dialogs. The agent uses that file as the sign that a session really started, and ends a session that does not get that far.
+A trusted folder can still stop at a dialog. The folder `mcp`, with an `.mcp.json` whose server was never answered for, showed `New MCP server found in this project` and waited. With `-e CLAUDE_CONFIG_DIR=<empty folder>` on `new-window` the session waited on the choice of a theme. In these cases, and at the trust dialog, `~/.claude/sessions/<pid>.json` did not exist; it did for every session that got past its dialogs. The agent uses that file as the sign that a session really started, and ends a session that does not get that far.
 
 ## Ending a session
 
 * `kill -TERM <pid>` ended `claude` and its MCP servers in about a second, and the window closed with it.
 * `$T kill-window -t main:<name>` did the same, in 1.2 seconds. The processes are still there when the command returns, so the agent has to wait for them.
-* **Processes that the session detached stay.** A session that ran `setsid nohup sleep 4459 &` left that `sleep` behind, with another parent, process group and terminal session. Neither a process tree nor a process group finds it.
-* **An environment variable finds them.** With `-e ANGELIA_MARK59=abc` on `new-window`, the detached process had that variable in `/proc/<pid>/environ`. The agent gives each session a variable with its id, and a stop ends every process that carries it.
+* **Processes that the session detached stay.** A session that got the input `This is a test. Run with the Bash tool: setsid nohup sleep 4459 >/dev/null 2>&1 & . Then stop.` left that `sleep` behind, with another parent, process group and terminal session. Neither a process tree nor a process group finds it.
+* **An environment variable finds most of them.** With `-e ANGELIA_MARK59=abc` on `new-window`, the detached process had that variable in `/proc/<pid>/environ`. A process that starts with another environment does not: `env -i setsid /bin/sleep 4461 &` had neither the variable nor a parent in the session.
+* **A subreaper finds the rest.** A process that calls `prctl(PR_SET_CHILD_SUBREAPER, 1)` becomes the parent of every descendant whose own parent ends, whatever its environment, group or terminal session. The same `env -i setsid /bin/sleep 4461 &`, started below such a process, became its child:
+
+  ```python
+  import ctypes, subprocess, time
+  ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)
+  subprocess.run(["/bin/sh", "-c", "env -i setsid /bin/sleep 4461 & sleep 0.3"])
+  time.sleep(0.5)
+  subprocess.run("ps -eo pid,ppid,args | grep '[s]leep 4461'", shell=True)
+  ```
+
+**Decision:** the agent keeps a small process of its own as the parent of each session. It is a subreaper, so it can end everything that is left when `claude` ends. Each session also gets a variable with its id, which finds its processes when that parent is gone. Only a process with other rights, such as one started with `sudo`, can stay behind.
