@@ -122,4 +122,4 @@ A trusted folder can still stop at a dialog. The folder `mcp`, with an `.mcp.jso
   subprocess.run("ps -eo pid,ppid,args | grep '[s]leep 4461'", shell=True)
   ```
 
-**Decision:** the agent keeps a small process of its own as the parent of each session. It is a subreaper, so it can end everything that is left when `claude` ends. Each session also gets a variable with its id, which finds its processes when that parent is gone. Only a process with other rights, such as one started with `sudo`, can stay behind.
+**Decision:** the agent keeps a small process of its own as the parent of each session. It is a subreaper, so it can end everything that is left when `claude` ends. Each session also gets a variable with its id, which finds its processes when that parent is gone. Two kinds can stay behind: a process with other rights, such as one started with `sudo`, and, when that parent itself was killed, a detached process that cleared its environment.
