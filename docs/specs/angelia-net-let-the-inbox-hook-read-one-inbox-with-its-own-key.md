@@ -1,6 +1,6 @@
 # Angelia.NET: let the inbox hook read one inbox with its own key
 
-Status: agreed (Marcel, 2026-12-31). Written 2026-12-31 from https://github.com/MarcelRoozekrans/Angelia.NET/issues/47. Marcel decided on 2026-12-31 that the keys are managed in the server configuration, that the hook stops accepting the shared secret, and that a server with only inbox keys refuses to start.
+Status: agreed (Marcel, 2026-12-31). Written 2026-12-31 from https://github.com/MarcelRoozekrans/Angelia.NET/issues/47. Marcel decided on 2026-12-31 that the keys are managed in the server configuration, that the hook stops accepting the shared secret, that a server with only inbox keys refuses to start, and that the server checks the subject the hook sends against the key.
 
 ## Goal
 
@@ -34,13 +34,20 @@ The inbox hook reads its session's inbox with a key that can do nothing else, so
 
 ### What a key can do
 
-* It can call `inbox` for the subject and name of its own entry. Any other name is a tool error, and so is passing `subject`, as it is for an access token.
+* It can call `inbox` for the subject and name of its own entry. It may pass `subject`, but only the subject of its own entry: any other subject or name is a tool error. Without `subject`, the subject of the entry is used.
 * Every other tool is a tool error. The check denies by default, so a tool added later is closed to keys until someone opens it.
 
 ### The hook
 
-* The hook reads the key from a new variable, `ANGELIA_INBOX_KEY`, and does not send `subject`. It no longer reads `ANGELIA_SECRET` or `ANGELIA_SUBJECT`. This is a breaking change: each machine that runs the hook needs a key before the hook is updated there.
-* The line that asks the session to acknowledge keeps saying which inbox it is about. With a key that is always the inbox of the signed-in user.
+* The hook reads the key from a new variable, `ANGELIA_INBOX_KEY`, and no longer reads `ANGELIA_SECRET`. `ANGELIA_SUBJECT` is now required, and the hook sends it as `subject`. A subject that does not match the key therefore fails, and the hook shows no messages and no acknowledge line. This is a breaking change: each machine that runs the hook needs a key before the hook is updated there.
+* The line that asks the session to acknowledge names that subject, as it does today. The session's own connection can differ from the key: signed in as that user, it leaves `subject` out; with the shared secret, it passes `subject`; signed in as someone else, it does not acknowledge. Otherwise `ack` would move the cursor of another inbox and hide messages nobody saw.
+
+### Moving from the secret scope
+
+A hook that runs without `ANGELIA_SUBJECT` today reads the shared secret's own inbox, which has no subject. No key can read that inbox, because every key has a subject. Before such a hook is updated:
+
+* the messages still waiting in that inbox are read and acknowledged over a connection that uses the shared secret;
+* senders that use the shared secret pass `subject` from then on, so their messages reach the inbox the key reads.
 
 ## Scope
 
@@ -48,7 +55,7 @@ The inbox hook reads its session's inbox with a key that can do nothing else, so
 
 * Keys in the server configuration, each limited to `inbox` on one inbox.
 * The hook using such a key.
-* `docs/hosting.md`: how to make, add, replace and revoke a key.
+* `docs/hosting.md`: how to make, add, replace and revoke a key, and how to move a hook from the secret scope.
 * The hook test, `AGENTS.md` and `CLAUDE.md` updated for the key.
 
 **Out**
@@ -56,24 +63,25 @@ The inbox hook reads its session's inbox with a key that can do nothing else, so
 * Creating or revoking keys through a tool, an API or a command line.
 * Keys for other tools or for channels.
 * Expiry dates on keys.
+* Keys for the secret scope, the inboxes without a subject.
 * Removing the shared secret from the server. Scripts and the smoke test still use it.
 
 ## Acceptance criteria
 
  1. A request with a configured key can call `inbox` for its own subject and name, and gets the same result as an access token for that subject.
- 2. With a key, `inbox` for another name, or with a `subject` argument, returns a tool error and no messages.
+ 2. With a key, `inbox` for another name or another subject returns a tool error and no messages. With the subject of its own entry, or without `subject`, it works.
  3. With a key, every tool except `inbox` returns a tool error and changes nothing. A test runs over the full tool list, so a new tool is covered without a new test.
  4. The server refuses to start when an entry has a hash that is not a SHA-256 value, or has no subject or no name. It also refuses to start when the same hash is listed twice, or when inbox keys are configured without OAuth and without the shared secret.
  5. A key that is not in the configuration gets 401, the same answer as any other invalid credential.
  6. Keys are compared by hash in constant time, and no key appears in a log, a trace or an error response.
  7. The access token and the shared secret work as before.
- 8. The hook with `ANGELIA_INBOX_KEY` prints the unacknowledged messages of its inbox. When something goes wrong it still prints at most one line and exits 0, and it never prints the key. With only `ANGELIA_SECRET` set, it makes no call and prints one line that asks for a key.
+ 8. The hook with `ANGELIA_INBOX_KEY` and `ANGELIA_SUBJECT` prints the unacknowledged messages of its inbox, and an acknowledge line that names the subject and says when to pass it. With a subject that does not match the key, it prints one line and no messages. When something goes wrong it still prints at most one line and exits 0, and it never prints the key. Without a key or without a subject, it makes no call and prints one line that names what is missing.
  9. The server still builds as Native AOT with no AOT or trimming warnings.
 10. After the deploy, by hand: a message sent from a claude.ai session shows up at the next prompt of a local Claude Code session whose environment holds a key and not the shared secret.
 
 ## Open questions
 
-None. Both were decided by Marcel on 2026-12-31: the hook stops accepting the shared secret, because otherwise a session can keep holding the full credential; and a server with only inbox keys refuses to start, because a key can only read, so nobody could send or acknowledge.
+None. Decided by Marcel on 2026-12-31: the hook stops accepting the shared secret, because otherwise a session can keep holding the full credential; a server with only inbox keys refuses to start, because a key can only read, so nobody could send or acknowledge; and the server checks the subject the hook sends against the key, because a wrong subject in the hook's settings would otherwise lead to an `ack` on the wrong inbox.
 
 ## Tasks
 
