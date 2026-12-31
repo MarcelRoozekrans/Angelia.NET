@@ -171,7 +171,7 @@ The next key gets number 1, and so on. The server refuses to start, and names th
 
 `clients/claude-code/angelia-inbox.sh` runs as a `SessionStart` and a `UserPromptSubmit` hook. It calls `inbox` and puts the unacknowledged messages into the session's context, with a line asking the session to call `ack` once it has handled them. It never acknowledges on its own, so a message the session did not get to comes back at the next prompt. With no unread messages it prints nothing, and when the server can't be reached it prints one short line and lets the prompt through. It needs `curl` and `jq`.
 
-The hook can't use Claude Code's own sign-in, so it calls with an [inbox key](#inbox-keys), which can read this one inbox and nothing else. It does not accept the shared secret. It needs four environment variables, and without one of them it makes no call and prints one line that names what is missing:
+The hook can't use Claude Code's own sign-in, so it calls with an [inbox key](#inbox-keys), which can read this one inbox and nothing else. It no longer reads `ANGELIA_SECRET`. The hook cannot tell what kind of credential `ANGELIA_INBOX_KEY` holds, so never put the shared secret there: the server would accept it, and the session would hold full access again. The hook needs four environment variables, and without one of them it makes no call and prints one line that names what is missing:
 
 | Variable | What it is |
 |---|---|
@@ -209,9 +209,9 @@ Up to 0.3 the hook called with the shared secret, from `ANGELIA_SECRET`. The new
 
 1. Deploy the server, 0.4 or newer. The old hook keeps working.
 2. [Make a key](#inbox-keys) for the hook's inbox, add its entry to the server configuration and restart the server.
-3. Only for a hook that ran without `ANGELIA_SUBJECT`: it read the secret scope, the inbox without a subject, which no key can read. Over a connection that uses the shared secret, call `inbox` with the hook's inbox name and without `subject`, handle the messages and `ack` them, until none are left. From then on, senders that use the shared secret pass `subject`, the subject in the key's entry, to `send`, or their messages still go to the old inbox.
+3. Only for a hook that ran without `ANGELIA_SUBJECT`: it read the secret scope, the inbox without a subject, which no key can read. First have every sender that uses the shared secret pass `subject`, the subject in the key's entry, to `send`, or stop it until it does; otherwise a message can still land in the old inbox after you emptied it. Then, over a connection that uses the shared secret, call `inbox` with the hook's inbox name and without `subject`, handle the messages and `ack` them, until none are left.
 4. On the machine that runs the hook, set `ANGELIA_INBOX_KEY` and `ANGELIA_SUBJECT`, and remove `ANGELIA_SECRET`.
-5. Replace the hook script on that machine with the one of the new release.
+5. Replace the hook script on that machine with the one of the new release, and restart the Claude Code sessions there from an environment that has the new variables and not `ANGELIA_SECRET`. A running session keeps the environment it started with.
 6. Rotate the shared secret, because every session that ran the hook has held it: set a new value for `Angelia__Secret`, restart the server and update the scripts and clients that use it.
 
 ### The instruction for cloud and claude.ai sessions
