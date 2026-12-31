@@ -1,3 +1,4 @@
+using System.Reflection;
 using Angelia.NET.Agent.Configuration;
 using Angelia.NET.Agent.Server;
 using Angelia.NET.Agent.Sessions;
@@ -17,13 +18,23 @@ internal static class AgentProgram
     /// <summary>What sysexits.h calls a configuration error. The user service does not restart the agent after it.</summary>
     public const int ConfigurationError = 78;
 
-    private const string Usage = "Usage: Angelia.NET.Agent [--config <file>]";
+    private const string Usage = "Usage: Angelia.NET.Agent [--config <file> | --version]";
+
+    /// <summary>The release this is, without the commit that the build adds to it.</summary>
+    internal static string Version { get; } =
+        typeof(AgentProgram).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
 
     public static async Task<int> Main(string[] args)
     {
         if (args is [Launcher.Verb, var file])
         {
             return Launcher.Run(file);
+        }
+
+        if (args is ["--version"])
+        {
+            Console.WriteLine(Version);
+            return 0;
         }
 
         if (ConfigPath(args) is not { } path)

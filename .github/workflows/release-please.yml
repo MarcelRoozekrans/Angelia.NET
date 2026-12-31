@@ -2,16 +2,16 @@ name: Release Please
 
 # Keeps the changelog and the version in a release pull request. When a release is cut, it
 # publishes the container image to ghcr.io/marcelroozekrans/angelia.net:<version>, which the
-# home lab deploys. No NuGet package is published: Angelia.NET is an app.
+# home lab deploys, and attaches the worker agent for linux-x64 to the release. No NuGet package is published: Angelia.NET is an app.
 on:
   push:
     branches: [main]
-  # Publishes the image of an existing release, such as one cut before this job existed. It
-  # never moves or creates a tag.
+  # Publishes the image and the agent of an existing release, such as when a job failed. It never
+  # moves or creates a tag, and never replaces what was published.
   workflow_dispatch:
     inputs:
       version:
-        description: "Version of an existing release to publish the image of, without the v, such as 0.1.0"
+        description: "Version of an existing release to publish the image and the agent of, without the v, such as 0.1.0"
         required: true
         type: string
 
@@ -160,3 +160,52 @@ jobs:
       - name: Log out of GHCR
         if: always()
         run: docker logout ghcr.io
+
+  # Builds the worker agent from the release tag and attaches it to the release with its checksum.
+  # A machine needs the glibc of this runner or a newer one, which docs/agent.md names.
+  publish-agent:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      ASSET: Angelia.NET.Agent-linux-x64
+      VERSION: ${{ needs.release-please.outputs.version || inputs.version }}
+      TAG: ${{ needs.release-please.outputs.tag_name || format('v{0}', inputs.version) }}
+    steps:
+      - name: Checkout the release tag
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Publish the agent as Native AOT
+        run: |
+          set -o pipefail
+          dotnet publish src/Angelia.NET.Agent -c Release -r linux-x64 -o artifacts/agent -p:Version="$VERSION" 2>&1 | tee publish.log
+          if grep -E '(warning|error) (IL|CS|AOT)[0-9]+' publish.log; then
+            echo "::error::The Native AOT publish reported AOT, trimming or compiler warnings." >&2
+            exit 1
+          fi
+          mkdir release
+          cp artifacts/agent/Angelia.NET.Agent "release/$ASSET"
+          (cd release && sha256sum "$ASSET" > "$ASSET.sha256")
+
+      - name: Check the binary
+        run: |
+          file "release/$ASSET" | grep -q 'ELF 64-bit'
+          test "$("release/$ASSET" --version)" = "$VERSION"
+
+      # Without --clobber this fails when the release has the file already, so a published binary is
+      # never replaced.
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$TAG" "release/$ASSET" "release/$ASSET.sha256" --repo "$GITHUB_REPOSITORY"
