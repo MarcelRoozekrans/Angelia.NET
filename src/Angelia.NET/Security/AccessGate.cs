@@ -1,3 +1,4 @@
+using Angelia.NET.Workers;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Net.Http.Headers;
 
@@ -8,7 +9,10 @@ namespace Angelia.NET.Security;
 /// matches the shared secret is accepted, compared in constant time; a value that matches an inbox
 /// key is accepted as a caller that can only read that key's inbox, marked with
 /// <see cref="InboxKeyIdentity"/>; any other value is validated as an OAuth access token by
-/// <see cref="AccessTokens"/>, and must also carry the required group. The path form <c>/mcp/&lt;secret&gt;</c> of v0.1 is gone: any path below
+/// <see cref="AccessTokens"/>, and must also carry the required group. The endpoints for the agents
+/// below <c>/workers</c> are the other way around: they take a worker key, marked with
+/// <see cref="WorkerKeyIdentity"/>, and no other credential, and a worker key is refused everywhere
+/// else. The path form <c>/mcp/&lt;secret&gt;</c> of v0.1 is gone: any path below
 /// <c>/mcp</c> gets 401 before routing, also with a valid header, so a secret in the path never
 /// reaches routing's own logs. <see cref="SecretRedaction"/> still keeps that path segment out of
 /// the hosting logs and traces.
@@ -24,6 +28,7 @@ public static class AccessGate
     private static readonly PathString Live = new("/healthz");
     private static readonly PathString Ready = new("/readyz");
     private static readonly PathString Mcp = new("/mcp");
+    private static readonly PathString Workers = new(WorkerEndpoints.Prefix);
 
     public static IApplicationBuilder UseAccessGate(this IApplicationBuilder app, AccessSettings access)
     {
@@ -48,10 +53,28 @@ public static class AccessGate
             return;
         }
 
+        // Routing ignores case, so this does too: a path that reaches a worker endpoint is always seen as one here. No
+        // token helps on such a path, so its 401 does not point to the metadata.
+        var workerPath = request.Path.StartsWithSegments(Workers, StringComparison.OrdinalIgnoreCase);
         var bearer = Bearer(request);
         if (bearer.IsEmpty)
         {
-            Refuse(context, StatusCodes.Status401Unauthorized, challenge?.Missing);
+            Refuse(context, StatusCodes.Status401Unauthorized, workerPath ? null : challenge?.Missing);
+            return;
+        }
+
+        // A worker key on any other path is not a valid credential there, and ends before the MCP endpoint.
+        var machine = access.WorkerKeys.Find(bearer);
+        if (workerPath || machine is not null)
+        {
+            if (!workerPath || machine is null)
+            {
+                Refuse(context, StatusCodes.Status401Unauthorized, workerPath ? null : challenge?.InvalidToken);
+                return;
+            }
+
+            context.User = WorkerKeyIdentity.PrincipalFor(machine);
+            await next(context).ConfigureAwait(false);
             return;
         }
 
@@ -69,7 +92,12 @@ public static class AccessGate
             return;
         }
 
-        if (access.OAuth is null || challenge is null)
+        await CheckTokenAsync(context, next, bearer.ToString(), access.OAuth, challenge, logger).ConfigureAwait(false);
+    }
+
+    private static async Task CheckTokenAsync(HttpContext context, RequestDelegate next, string bearer, OAuthOptions? oauth, Challenge? challenge, ILogger logger)
+    {
+        if (oauth is null || challenge is null)
         {
             Refuse(context, StatusCodes.Status401Unauthorized, null);
             return;
@@ -84,7 +112,7 @@ public static class AccessGate
             return;
         }
 
-        if (!result.Principal.HasClaim(OAuthOptions.GroupsClaim, access.OAuth.RequiredGroup))
+        if (!result.Principal.HasClaim(OAuthOptions.GroupsClaim, oauth.RequiredGroup))
         {
             SecurityLog.GroupMissing(logger);
             Refuse(context, StatusCodes.Status403Forbidden, challenge.InsufficientScope);

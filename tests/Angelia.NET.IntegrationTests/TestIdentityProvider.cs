@@ -16,6 +16,7 @@ public sealed class TestIdentityProvider : IDisposable
     public const string Authority = "https://auth.test/realms/test";
     public const string Resource = "https://angelia.test/mcp";
     public const string Group = "angelia-users";
+    public const string HubClient = "hub-client";
     public const string JwksUri = Authority + "/protocol/openid-connect/certs";
 
     private readonly Lock _lock = new();
@@ -99,6 +100,17 @@ public sealed class TestIdentityProvider : IDisposable
 
     /// <summary>A valid token, signed with the current key.</summary>
     public string CreateToken(string subject = "user-1") => CreateToken(ValidClaims(subject));
+
+    /// <summary>A valid token of the client that this host allows to start sessions.</summary>
+    public string CreateHubToken(string subject = "user-1") => CreateToken(subject, HubClient);
+
+    /// <summary>A valid token issued to <paramref name="client"/>.</summary>
+    public string CreateToken(string subject, string client)
+    {
+        var claims = ValidClaims(subject);
+        claims["azp"] = client;
+        return CreateToken(claims);
+    }
 
     /// <summary>A token with these claims, signed with RS256 and the current key.</summary>
     public string CreateToken(JsonObject claims)

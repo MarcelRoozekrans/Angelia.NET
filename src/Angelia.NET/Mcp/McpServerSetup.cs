@@ -1,4 +1,5 @@
 using System.Reflection;
+using Angelia.NET.Security;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 
@@ -17,7 +18,7 @@ public static class McpServerSetup
         typeof(McpServerSetup).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
         ?? "0.0.0";
 
-    public static IServiceCollection AddAngeliaMcpServer(this IServiceCollection services, IReadOnlyList<McpTool> tools)
+    public static IServiceCollection AddAngeliaMcpServer(this IServiceCollection services, IReadOnlyList<McpTool> tools, SpawnClients spawnClients)
     {
         var byName = tools.ToDictionary(t => t.Definition.Name, StringComparer.Ordinal);
         var list = new ListToolsResult { Tools = [.. tools.Select(t => t.Definition)] };
@@ -40,6 +41,13 @@ public static class McpServerSetup
                     if (caller.InboxKey is not null && !tool.OpenToInboxKeys)
                     {
                         return ValueTask.FromResult(ToolResults.Error($"An inbox key cannot call '{name}'; it can only read its own inbox."));
+                    }
+
+                    // A token without a subject names nobody, and sessions belong to the subject that started them.
+                    if (tool.SpawnClientsOnly && !(caller is { ByToken: true, Subject: not null } && spawnClients.Allows(caller.Client)))
+                    {
+                        return ValueTask.FromResult(ToolResults.Error(
+                            $"'{name}' needs an access token of a client that the server allows to start sessions, in Angelia:Spawn:AllowedClients."));
                     }
 
                     var scope = request.Services

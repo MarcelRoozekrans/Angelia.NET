@@ -22,4 +22,8 @@ internal static class CredentialHash
             CryptographicOperations.ZeroMemory(bytes);
         }
     }
+
+    /// <summary>A configured hash, 64 hexadecimal digits, or null when <paramref name="value"/> is anything else.</summary>
+    public static byte[]? Parse(string? value) =>
+        value?.Length == SHA256.HashSizeInBytes * 2 && value.All(char.IsAsciiHexDigit) ? Convert.FromHexString(value) : null;
 }

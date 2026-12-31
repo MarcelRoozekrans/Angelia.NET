@@ -41,6 +41,21 @@ public class AngeliaFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public string KeyInbox { get; } = "inbox-" + Guid.NewGuid().ToString("N");
 
+    /// <summary>Whether the host has <c>Angelia:Spawn:AllowedClients</c>, with <see cref="TestIdentityProvider.HubClient"/>.</summary>
+    protected virtual bool AllowHubClient => true;
+
+    /// <summary>The machine that <see cref="WorkerKey"/> belongs to.</summary>
+    public const string Machine = "machine-one";
+
+    /// <summary>The machine that <see cref="OtherWorkerKey"/> belongs to.</summary>
+    public const string OtherMachine = "machine-two";
+
+    /// <summary>The key of the agent on <see cref="Machine"/>.</summary>
+    public string WorkerKey { get; } = "test-worker-" + Guid.NewGuid().ToString("N");
+
+    /// <summary>The key of the agent on <see cref="OtherMachine"/>.</summary>
+    public string OtherWorkerKey { get; } = "test-worker-" + Guid.NewGuid().ToString("N");
+
     /// <summary>The in-memory authorization server whose tokens this host accepts.</summary>
     public TestIdentityProvider Identity { get; } = new();
 
@@ -80,6 +95,13 @@ public class AngeliaFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting(OAuthOptions.AuthorityKey, TestIdentityProvider.Authority);
         builder.UseSetting(OAuthOptions.ResourceKey, TestIdentityProvider.Resource);
         builder.UseSetting(OAuthOptions.RequiredGroupKey, TestIdentityProvider.Group);
+        UseWorker(builder, 0, Machine, WorkerKey);
+        UseWorker(builder, 1, OtherMachine, OtherWorkerKey);
+        if (AllowHubClient)
+        {
+            builder.UseSetting(SpawnClients.ConfigurationKey + ":0", TestIdentityProvider.HubClient);
+        }
+
         builder.ConfigureServices(services =>
         {
             services.AddSingleton<ILoggerProvider>(Logs);
@@ -91,10 +113,23 @@ public class AngeliaFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     private void UseInboxKey(IWebHostBuilder builder, int index, string key)
     {
-        builder.UseSetting($"{InboxKeys.ConfigurationKey}:{index}:Sha256", Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key))));
+        builder.UseSetting($"{InboxKeys.ConfigurationKey}:{index}:Sha256", HashOf(key));
         builder.UseSetting($"{InboxKeys.ConfigurationKey}:{index}:Subject", KeySubject);
         builder.UseSetting($"{InboxKeys.ConfigurationKey}:{index}:Name", KeyInbox);
     }
+
+    private static void UseWorker(IWebHostBuilder builder, int index, string machine, string key)
+    {
+        builder.UseSetting($"{WorkerKeys.ConfigurationKey}:{index}:Name", machine);
+        builder.UseSetting($"{WorkerKeys.ConfigurationKey}:{index}:Sha256", HashOf(key));
+    }
+
+    /// <summary>The hash of <paramref name="key"/> as the configuration holds it.</summary>
+    public static string HashOf(string key) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
+
+    /// <summary>Connects to <c>/mcp</c> as a hub: with a token of the client that may start sessions.</summary>
+    public Task<McpClient> ConnectHubAsync(string subject, CancellationToken cancellationToken) =>
+        ConnectAsync("/mcp", Identity.CreateHubToken(subject), cancellationToken);
 
     /// <summary>Connects to <c>/mcp</c> with the secret as a bearer header.</summary>
     public Task<McpClient> ConnectAsync(CancellationToken cancellationToken = default) =>

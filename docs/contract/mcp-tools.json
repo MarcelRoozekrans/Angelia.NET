@@ -171,6 +171,14 @@
           "up_to_id"
         ]
       }
+    },
+    {
+      "name": "list_machines",
+      "description": "List the machines that can run a Claude Code session, each with whether it is online and the keys of the folders a session can be started in. Needs an access token of a client that is allowed to start sessions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
     }
   ]
 }
