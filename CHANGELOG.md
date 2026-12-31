@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.4.0...v0.4.1) (2026-12-31)
+
+
+### Features
+
+* let a machine report with its own worker key and add list_machines ([#69](https://github.com/MarcelRoozekrans/Angelia.NET/issues/69)) ([630fa2e](https://github.com/MarcelRoozekrans/Angelia.NET/commit/630fa2e4512499d68e2a2c9cdac1b5e65d910af3)), refs [#60](https://github.com/MarcelRoozekrans/Angelia.NET/issues/60)
+
 ## [0.4.0](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.3.1...v0.4.0) (2026-12-31)
 
 
