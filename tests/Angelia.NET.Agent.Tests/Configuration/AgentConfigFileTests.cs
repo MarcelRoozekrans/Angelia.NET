@@ -81,6 +81,7 @@ public sealed class AgentConfigFileTests : IDisposable
     [InlineData("heartbeat_seconds", 301)]
     [InlineData("folders", null)]
     [InlineData("worker_key_file", "missing.key")]
+    [InlineData("worker_key_file", "worker\0.key")]
     public void An_error_names_the_setting_that_is_wrong(string setting, object? value)
     {
         var result = Load(c => c[setting] = JsonValue.Create(value));
@@ -119,9 +120,20 @@ public sealed class AgentConfigFileTests : IDisposable
     }
 
     [Fact]
-    public void A_command_that_cannot_be_executed_is_refused()
+    public void There_are_no_more_folders_than_the_server_takes()
     {
-        File.SetUnixFileMode(_folder.Claude, UnixFileMode.UserRead);
+        JsonObject Folders(int count) => new(Enumerable.Range(0, count).Select(i => KeyValuePair.Create<string, JsonNode?>($"f{i}", _folder.Work)));
+
+        Assert.True(Load(c => c["folders"] = Folders(100)).IsSuccess);
+        Assert.Contains("'folders' must hold at most 100", Load(c => c["folders"] = Folders(101)).Error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(UnixFileMode.UserRead)]
+    [InlineData(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherExecute)]
+    public void A_command_that_this_user_cannot_execute_is_refused(UnixFileMode mode)
+    {
+        File.SetUnixFileMode(_folder.Claude, mode);
 
         Assert.Contains("'claude'", Load(_ => { }).Error, StringComparison.Ordinal);
     }

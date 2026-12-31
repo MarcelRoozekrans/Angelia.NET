@@ -1,7 +1,9 @@
 using System.Runtime.Versioning;
+using System.Text.Json;
 using Angelia.NET.Agent;
 using Angelia.NET.Agent.Configuration;
 using Microsoft.Extensions.Hosting;
+using ModelContextProtocol.Client;
 using Xunit;
 
 namespace Angelia.NET.IntegrationTests.Agent;
@@ -30,12 +32,22 @@ public sealed class AgentHeartbeatTests(AngeliaFactory factory) : IClassFixture<
         await using var hub = await factory.ConnectHubAsync("user-1", cts.Token);
 
         await host.StartAsync(cts.Token);
-        await Task.Delay(TimeSpan.FromSeconds(1), cts.Token);
 
-        var machines = (await hub.CallJsonAsync("list_machines", new(StringComparer.Ordinal), cts.Token)).GetProperty("machines");
-        var machine = Assert.Single(machines.EnumerateArray(), m => string.Equals(m.GetProperty("name").GetString(), AngeliaFactory.Machine, StringComparison.Ordinal));
-        Assert.True(machine.GetProperty("online").GetBoolean());
+        // The first heartbeat can be late or fail, and is then tried again at the next interval.
+        var machine = await MachineAsync(hub, cts.Token);
+        while (!machine.GetProperty("online").GetBoolean())
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(50), cts.Token);
+            machine = await MachineAsync(hub, cts.Token);
+        }
+
         Assert.Equal("app,docs", string.Join(',', machine.GetProperty("folders").EnumerateArray().Select(f => f.GetString())));
         await host.StopAsync(cts.Token);
+    }
+
+    private static async Task<JsonElement> MachineAsync(McpClient hub, CancellationToken cancellationToken)
+    {
+        var machines = (await hub.CallJsonAsync("list_machines", new(StringComparer.Ordinal), cancellationToken)).GetProperty("machines");
+        return Assert.Single(machines.EnumerateArray(), m => string.Equals(m.GetProperty("name").GetString(), AngeliaFactory.Machine, StringComparison.Ordinal));
     }
 }

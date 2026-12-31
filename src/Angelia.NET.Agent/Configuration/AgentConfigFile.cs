@@ -25,6 +25,9 @@ internal static class AgentConfigFile
     /// <summary>A year: long enough for "never", and small enough for a timer.</summary>
     private const double MaxResultTimeoutHours = 24 * 365;
 
+    /// <summary>What the server takes.</summary>
+    private const int MaxFolders = 100;
+
     private const int MaxNameLength = 64;
 
     /// <summary>The modes that <c>claude --permission-mode</c> takes.</summary>
@@ -142,7 +145,7 @@ internal static class AgentConfigFile
             {
                 key = File.ReadAllText(Path.Combine(folder, config.WorkerKeyFile));
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
             {
                 errors.Add($"The file in 'worker_key_file' cannot be read: {e.Message}");
                 return null;
@@ -179,6 +182,11 @@ internal static class AgentConfigFile
             return folders;
         }
 
+        if (configured.Count > MaxFolders)
+        {
+            errors.Add($"'folders' must hold at most {MaxFolders} folders.");
+        }
+
         foreach (var (key, path) in configured)
         {
             if (!IsName(key))
@@ -204,7 +212,6 @@ internal static class AgentConfigFile
         && char.IsAsciiLetterOrDigit(value[0])
         && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
 
-    private static bool IsExecutable(string path) =>
-        File.Exists(path)
-        && (File.GetUnixFileMode(path) & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != UnixFileMode.None;
+    /// <summary>Executable for the user the agent runs as, which an execute bit of someone else does not make it.</summary>
+    private static bool IsExecutable(string path) => File.Exists(path) && FileAccessCheck.CanExecute(path);
 }

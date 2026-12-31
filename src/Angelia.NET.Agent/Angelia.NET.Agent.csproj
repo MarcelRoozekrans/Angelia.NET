@@ -6,6 +6,8 @@
     <IsPackable>false</IsPackable>
     <!-- Ships as Native AOT, as the server does (product-line ADR-222). -->
     <PublishAot>true</PublishAot>
+    <!-- For the source-generated calls into libc. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
