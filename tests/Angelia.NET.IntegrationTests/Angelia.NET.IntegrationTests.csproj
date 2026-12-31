@@ -14,5 +14,6 @@
     <PackageReference Include="ModelContextProtocol.Core" />
     <PackageReference Include="Npgsql" />
     <ProjectReference Include="../../src/Angelia.NET/Angelia.NET.csproj" />
+    <ProjectReference Include="../../src/Angelia.NET.Agent/Angelia.NET.Agent.csproj" />
   </ItemGroup>
 </Project>
