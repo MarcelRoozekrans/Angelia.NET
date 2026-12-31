@@ -48,7 +48,10 @@ dotnet publish src/Angelia.NET -c Release -r linux-x64   # Native AOT binary; ne
 dotnet run --project src/Angelia.NET        # run the server locally; MCP endpoint at /mcp
 docker build -t angelia-net .                # the container image; see docs/hosting.md
 ANGELIA_URL=http://localhost:8080 ANGELIA_SECRET="$Angelia__Secret" tests/smoke/smoke.sh   # smoke-test a running server; add ANGELIA_RESOURCE and ANGELIA_AUTHORITY when it has OAuth
-ANGELIA_URL=http://localhost:8080 ANGELIA_SECRET="$Angelia__Secret" tests/hook/hook-test.sh   # test the Claude Code inbox hook against a running server
+# Test the Claude Code inbox hook against a running server. Start the server with an inbox key for a test inbox:
+#   key="$(openssl rand -hex 32)"
+#   export Angelia__InboxKeys__0__Sha256="$(printf %s "$key" | sha256sum | cut -d ' ' -f 1)" Angelia__InboxKeys__0__Subject=hook-test-user Angelia__InboxKeys__0__Name=hook-test
+ANGELIA_URL=http://localhost:8080 ANGELIA_SECRET="$Angelia__Secret" ANGELIA_TEST_INBOX_KEY="$key" ANGELIA_TEST_SUBJECT=hook-test-user ANGELIA_TEST_NAME=hook-test tests/hook/hook-test.sh
 ```
 
 ## Layout
