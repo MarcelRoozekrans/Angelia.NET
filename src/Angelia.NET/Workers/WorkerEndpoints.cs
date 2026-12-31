@@ -19,13 +19,15 @@ public static class WorkerEndpoints
 
     /// <summary>
     /// Maps <c>POST /workers/{machine}/&lt;path&gt;</c>. <paramref name="handle"/> gets the machine of the key and the
-    /// request's JSON, and returns the result. An error is answered with 400.
+    /// request's JSON, and returns the result. An error is answered with 400. <paramref name="limits"/> are the
+    /// <see cref="WorkerOperation.Limits"/> that it checks, for the contract.
     /// </summary>
     public static void MapWorkerPost<TRequest>(
         this IEndpointRouteBuilder endpoints,
         string path,
         string summary,
         JsonTypeInfo<TRequest> requestType,
+        string limits,
         Func<HttpContext, string, TRequest, ValueTask<UnitResult<string>>> handle)
         where TRequest : class =>
         endpoints.MapPost($"{Prefix}/{{{MachineParameter}}}/{path}", async context =>
@@ -44,7 +46,7 @@ public static class WorkerEndpoints
             {
                 await RefuseAsync(context, StatusCodes.Status400BadRequest, result.Error).ConfigureAwait(false);
             }
-        }).WithMetadata(new WorkerOperation(summary, requestType, Response: null));
+        }).WithMetadata(new WorkerOperation(summary, requestType, limits, Response: null));
 
     /// <summary>The machine and the JSON of a request, or null when it was refused and answered.</summary>
     private static async ValueTask<(string Machine, TRequest Request)?> ReadAsync<TRequest>(HttpContext context, JsonTypeInfo<TRequest> type)
@@ -65,9 +67,9 @@ public static class WorkerEndpoints
                 request = await context.Request.ReadFromJsonAsync(type, context.RequestAborted).ConfigureAwait(false);
             }
         }
-        catch (JsonException)
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
-            // Answered below: the message of the exception can hold a part of the body.
+            // Not JSON, or in a character set that does not exist. Answered below: the message can hold a part of the body.
         }
 
         if (request is null)

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -27,7 +28,7 @@ public sealed class HeartbeatTests(AngeliaFactory factory) : IClassFixture<Angel
         Assert.Equal(HttpStatusCode.NoContent, beat.StatusCode);
         Assert.Equal([(AngeliaFactory.Machine, true, "app,docs"), (AngeliaFactory.OtherMachine, false, "")], await MachinesAsync(hub, ct));
 
-        time.Advance(TimeSpan.FromSeconds(45));
+        time.Advance(TimeSpan.FromSeconds(44));
         Assert.Equal((AngeliaFactory.Machine, true, "app,docs"), (await MachinesAsync(hub, ct))[0]);
 
         time.Advance(TimeSpan.FromSeconds(1));
@@ -56,6 +57,23 @@ public sealed class HeartbeatTests(AngeliaFactory factory) : IClassFixture<Angel
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains(reason, JsonElement.Parse(await response.Content.ReadAsStringAsync()).GetProperty("error").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_heartbeat_in_an_unknown_character_set_gets_400()
+    {
+        using var http = factory.CreateClient();
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"/workers/{AngeliaFactory.Machine}/heartbeat", UriKind.Relative))
+        {
+            Content = new StringContent(WorkerRequests.Heartbeat),
+        };
+        request.Content.Headers.ContentType = MediaTypeHeaderValue.Parse("application/json; charset=invalid");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", factory.WorkerKey);
+
+        using var response = await http.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     private async Task<McpClient> ConnectHubAsync(WebApplicationFactory<Program> host, CancellationToken ct)

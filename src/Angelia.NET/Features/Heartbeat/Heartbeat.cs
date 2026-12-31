@@ -52,11 +52,19 @@ public sealed class HeartbeatHandler(Machines machines) : IRequestHandler<Heartb
 
 public static class HeartbeatEndpoint
 {
+    private static readonly string Limits = $$"""
+        {
+          "folders": { "minItems": 1, "maxItems": {{HeartbeatCommand.MaxFolders}}, "items": { "type": "string", "pattern": "{{WorkerNames.Pattern}}" } },
+          "interval_seconds": { "minimum": {{HeartbeatCommand.MinIntervalSeconds}}, "maximum": {{HeartbeatCommand.MaxIntervalSeconds}} }
+        }
+        """;
+
     public static void Map(IEndpointRouteBuilder endpoints) =>
         endpoints.MapWorkerPost(
             "heartbeat",
             "Report that the agent on the machine is there, with the keys of its folders. A machine is offline after three intervals without a report.",
             WorkerJsonContext.Default.HeartbeatRequest,
+            Limits,
             static (context, machine, request) => context.RequestServices.GetRequiredService<IMediator>()
                 .Send(new HeartbeatCommand(machine, request.Folders, request.IntervalSeconds), context.RequestAborted));
 }

@@ -134,7 +134,7 @@ public sealed class ContractTests(AngeliaFactory factory) : IClassFixture<Angeli
                 [method.ToLowerInvariant()] = new JsonObject
                 {
                     ["summary"] = operation.Summary,
-                    ["requestBody"] = new JsonObject { ["required"] = true, ["content"] = Content(operation.Request) },
+                    ["requestBody"] = new JsonObject { ["required"] = true, ["content"] = Content(operation.Request, operation.Limits) },
                     ["responses"] = responses,
                 },
             };
@@ -153,9 +153,22 @@ public sealed class ContractTests(AngeliaFactory factory) : IClassFixture<Angeli
         };
         using var parsed = JsonDocument.Parse(document.ToJsonString());
         return Indent(parsed.RootElement);
+    }
 
-        static JsonObject Content(JsonTypeInfo type) =>
-            new() { ["application/json"] = new JsonObject { ["schema"] = type.GetJsonSchemaAsNode(new JsonSchemaExporterOptions { TreatNullObliviousAsNonNullable = true }) } };
+    /// <summary>The JSON of <paramref name="type"/>, with the <see cref="WorkerOperation.Limits"/> added to its properties.</summary>
+    private static JsonObject Content(JsonTypeInfo type, string limits = "{}")
+    {
+        var schema = type.GetJsonSchemaAsNode(new JsonSchemaExporterOptions { TreatNullObliviousAsNonNullable = true });
+        foreach (var (property, keywords) in JsonNode.Parse(limits)!.AsObject())
+        {
+            var target = schema["properties"]![property] ?? throw new InvalidOperationException($"The request has no '{property}'.");
+            foreach (var (keyword, value) in keywords!.AsObject())
+            {
+                target[keyword] = value!.DeepClone();
+            }
+        }
+
+        return new() { ["application/json"] = new JsonObject { ["schema"] = schema } };
     }
 
     private static string Indent(JsonElement element)

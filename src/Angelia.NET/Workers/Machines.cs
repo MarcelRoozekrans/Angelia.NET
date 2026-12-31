@@ -28,7 +28,7 @@ public sealed class Machines(WorkerKeys keys, TimeProvider time)
 
     private Machine Describe(string name) =>
         _reports.TryGetValue(name, out var report)
-            ? new Machine(name, time.GetElapsedTime(report.At) <= report.Interval * MissedHeartbeats, report.Folders)
+            ? new Machine(name, time.GetElapsedTime(report.At) < report.Interval * MissedHeartbeats, report.Folders)
             : new Machine(name, Online: false, []);
 
     private sealed record Report(string[] Folders, TimeSpan Interval, long At);

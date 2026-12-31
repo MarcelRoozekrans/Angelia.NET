@@ -41,7 +41,7 @@ The server applies its database migrations at start-up, so the database user mus
 | `Angelia__InboxKeys__<n>__Sha256` | per inbox key | The SHA-256 hash of the key, as 64 hexadecimal digits. Never the key itself. `<n>` numbers the entries from 0. See [Inbox keys](#inbox-keys). |
 | `Angelia__InboxKeys__<n>__Subject` | per inbox key | The subject whose inbox the key reads: the user id of the Keycloak account. |
 | `Angelia__InboxKeys__<n>__Name` | per inbox key | The name of the inbox the key reads. |
-| `Angelia__Workers__<n>__Name` | per machine | The name of a machine that may run sessions: 1 to 64 letters, digits, `-`, `_` or `.`. See [Machines](#machines). |
+| `Angelia__Workers__<n>__Name` | per machine | The name of a machine that may run sessions: 1 to 64 letters, digits, `-`, `_` or `.`, starting with a letter or digit. See [Machines](#machines). |
 | `Angelia__Workers__<n>__Sha256` | per machine | The SHA-256 hash of the machine's worker key, as 64 hexadecimal digits. Never the key itself. |
 | `Angelia__Spawn__AllowedClients__<n>` | no | The id of an OAuth client whose tokens may use the tools for machines. Without it nobody may. See [Machines](#machines). |
 | `ConnectionStrings__Postgres` | yes | The PostgreSQL connection string. |
