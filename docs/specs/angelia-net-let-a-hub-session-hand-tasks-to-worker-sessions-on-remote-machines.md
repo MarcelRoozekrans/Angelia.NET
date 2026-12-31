@@ -43,7 +43,7 @@ Marcel can open every session through Remote Control, for example from the Claud
 ### A goal or a prompt
 
 * `spawn_session` takes `machine`, `folder`, an optional `name`, and exactly one of `goal` and `prompt`.
-* With `goal`, the session's first input is `/goal` followed by the condition. The agent adds one clause to the condition: it is only met when the result has been posted on the session's channel, or when the session has posted that it is blocked. Together they stay within the 4,000 characters.
+* With `goal`, the session's first input is `/goal` followed by the condition. The agent adds one clause to the condition: it is only met when the result has been posted on the session's channel, or when the session has posted that it is blocked. It also ends when posting keeps failing, so a session that cannot reach Angelia stops instead of running on without end. Together they stay within the 4,000 characters.
 * The agent passes the fixed instructions (which channel to use, and which messages to post) as an addition to the system prompt, so they hold for a goal and a prompt alike.
 * A goal session does not stop to wait for an answer, because the check after each turn would send it on. It records an open question in its result, goes on with the rest, and posts blocked when nothing is left that it can do.
 * A prompt session that needs an answer posts a waiting message with the question and stays reachable through Remote Control. The hub does not answer questions.
@@ -88,7 +88,7 @@ Marcel can open every session through Remote Control, for example from the Claud
 4. A spawn for an unknown or offline machine, a folder key that is not in that machine's config, or a machine at its maximum number of sessions is refused with a clear error, and nothing is started.
 5. A spawn with both or neither of `goal` and `prompt`, with a `prompt` that starts with `/`, with a goal that is too long, or with an unknown field is refused. Text that looks like a command line flag reaches the session as text.
 6. A spawn for a folder whose trust is not accepted beforehand is refused with an error that names the folder; no session waits on a trust prompt.
-7. A session started with a `goal` runs as an active `/goal` and keeps working without anyone opening it, until its result is posted on its channel.
+7. A session started with a `goal` runs as an active `/goal` and keeps working without anyone opening it, until its result is posted on its channel. When Angelia cannot be reached to post it, the session stops after a few attempts.
 8. A session started with a `prompt` begins at once, and posts a waiting message with its question before it waits for an answer.
 9. When the task ends, the session posts one result message on its channel, and a hub that is in `wait` on that channel receives it.
 10. `list_sessions` returns the caller's sessions with their id, machine, folder key, name, status, start time, Remote Control link and whether a result was posted, optionally filtered by machine.
