@@ -14,6 +14,8 @@ Milestone v0.2 is built: OAuth through Keycloak, Spec `docs/specs/angelia-net-le
 
 Milestone v0.3 is built: direct messages to sessions that are not listening, Spec `docs/specs/angelia-net-deliver-direct-messages-to-sessions-that-are-not-listening.md`. The tools `send`, `inbox` and `ack` keep a message in the recipient's inbox until it is acknowledged; the hook `clients/claude-code/angelia-inbox.sh` shows it to a local Claude Code session at its next prompt, and `docs/hosting.md` holds the instruction for cloud sessions. It ships as 0.3.0; after its image is deployed, criteria 11 and 12 are checked by hand.
 
+Milestone v0.4 is built: an inbox key for the hook, Spec `docs/specs/angelia-net-let-the-inbox-hook-read-one-inbox-with-its-own-key.md`. Next to access tokens and the shared secret there is a third credential, an inbox key from the configuration list `Angelia:InboxKeys`, which can call `inbox` for one inbox and nothing else. The hook reads `ANGELIA_INBOX_KEY` and requires `ANGELIA_SUBJECT`; it no longer reads `ANGELIA_SECRET`. It ships as 0.4.0; after its image is deployed, the hook is moved to a key in the order `docs/hosting.md` gives, criterion 10 is checked by hand and the shared secret is rotated.
+
 ## Points from the Spec that are easy to miss
 
 The Spec is `docs/specs/angelia-net-let-agent-sessions-message-each-other.md`. Its "Starting point" draft shows the logic only. Do not copy it as is: it uses SQLite, reflection-based tool discovery (`WithToolsFromAssembly`), a header-only token check with plain string comparison, and it lets the server start without a secret. All four go against the Spec's own criteria or the product-line standards.
