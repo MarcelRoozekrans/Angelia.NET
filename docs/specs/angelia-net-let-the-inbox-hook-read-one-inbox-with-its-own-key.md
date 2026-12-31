@@ -71,7 +71,7 @@ A hook that runs without `ANGELIA_SUBJECT` today reads the shared secret's own i
  1. A request with a configured key can call `inbox` for its own subject and name, and gets the same result as an access token for that subject.
  2. With a key, `inbox` for another name or another subject returns a tool error and no messages. With the subject of its own entry, or without `subject`, it works.
  3. With a key, every tool except `inbox` returns a tool error and changes nothing. A test runs over the full tool list, so a new tool is covered without a new test.
- 4. The server refuses to start when an entry has a hash that is not a SHA-256 value, or has no subject or no name. It also refuses to start when the same hash is listed twice, or when inbox keys are configured without OAuth and without the shared secret.
+ 4. The server refuses to start when an entry has a hash that is not a SHA-256 value, or has no subject or no name. It also refuses to start when the same hash is listed twice, or when inbox keys are configured without OAuth and without the shared secret. It also refuses to start when a hash is that of the shared secret, because that key would have all of the secret's rights.
  5. A key that is not in the configuration gets 401, the same answer as any other invalid credential.
  6. Keys are compared by hash in constant time, and no key appears in a log, a trace or an error response.
  7. The access token and the shared secret work as before.

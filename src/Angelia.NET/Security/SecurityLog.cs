@@ -1,6 +1,6 @@
 namespace Angelia.NET.Security;
 
-/// <summary>Source-generated log messages of the access checks. None of them carries a token or the secret.</summary>
+/// <summary>Source-generated log messages of the access checks. None of them carries a token, the secret or an inbox key.</summary>
 internal static partial class SecurityLog
 {
     [LoggerMessage(Level = LogLevel.Information, Message = "Rejected an access token: {Reason}")]

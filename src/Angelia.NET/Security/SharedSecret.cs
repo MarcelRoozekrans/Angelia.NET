@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 
 namespace Angelia.NET.Security;
 
@@ -25,24 +24,12 @@ public sealed class SharedSecret
     public static SharedSecret? FromConfiguration(IConfiguration configuration)
     {
         var secret = configuration[ConfigurationKey];
-        return string.IsNullOrWhiteSpace(secret) ? null : new SharedSecret(Hash(secret));
+        return string.IsNullOrWhiteSpace(secret) ? null : new SharedSecret(CredentialHash.Of(secret));
     }
 
     /// <summary>True when <paramref name="candidate"/> is the secret, compared in constant time.</summary>
-    public bool Matches(ReadOnlySpan<char> candidate) =>
-        CryptographicOperations.FixedTimeEquals(Hash(candidate), _hash);
+    public bool Matches(ReadOnlySpan<char> candidate) => HasHash(CredentialHash.Of(candidate));
 
-    private static byte[] Hash(ReadOnlySpan<char> value)
-    {
-        var bytes = new byte[Encoding.UTF8.GetMaxByteCount(value.Length)];
-        try
-        {
-            var count = Encoding.UTF8.GetBytes(value, bytes);
-            return SHA256.HashData(bytes.AsSpan(0, count));
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(bytes);
-        }
-    }
+    /// <summary>True when <paramref name="hash"/> is the SHA-256 hash of the secret, compared in constant time.</summary>
+    public bool HasHash(ReadOnlySpan<byte> hash) => CryptographicOperations.FixedTimeEquals(hash, _hash);
 }

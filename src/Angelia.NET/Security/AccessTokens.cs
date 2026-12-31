@@ -5,8 +5,8 @@ namespace Angelia.NET.Security;
 
 /// <summary>
 /// Validates OAuth access tokens with ASP.NET Core's JWT bearer handler, which stays free of AOT
-/// and trimming warnings. <see cref="AccessGate"/> calls it only for a bearer value that is not
-/// the shared secret.
+/// and trimming warnings. <see cref="AccessGate"/> calls it only for a bearer value that is
+/// neither the shared secret nor an inbox key.
 /// </summary>
 public static class AccessTokens
 {

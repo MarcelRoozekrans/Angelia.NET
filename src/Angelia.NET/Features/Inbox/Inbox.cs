@@ -128,20 +128,21 @@ public static class InboxTool
                   "properties": {
                     "name": { "type": "string", "description": "Your inbox name, such as 'claude-code-session'." },
                     "timeout_seconds": { "type": "integer", "description": "How long to wait for a message when there is none, from 0 to 50 seconds. 0 returns at once.", "default": 0, "minimum": 0, "maximum": 50 },
-                    "subject": { "type": "string", "description": "Only with the shared secret: the token subject whose inbox to read. A call with an access token always uses its own subject and gets an error when it passes this." }
+                    "subject": { "type": "string", "description": "With the shared secret: the token subject whose inbox to read. With an inbox key: only the subject of that key, which is also used without this. A call with an access token always uses its own subject and gets an error when it passes this." }
                   },
                   "required": ["name"]
                 }
                 """),
         },
-        InvokeAsync);
+        InvokeAsync,
+        OpenToInboxKeys: true);
 
     private static async ValueTask<CallToolResult> InvokeAsync(
         IServiceProvider services, IDictionary<string, JsonElement>? arguments, ToolCaller caller, CancellationToken ct)
     {
         var args = new ToolArguments(arguments);
         var query = new InboxQuery(
-            args.RequiredString("name"),
+            args.InboxName(caller),
             args.InboxSubject(caller),
             InboxQuery.ClampTimeout(args.OptionalInt64("timeout_seconds", InboxQuery.DefaultTimeoutSeconds)));
         if (args.HasErrors)

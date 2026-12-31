@@ -139,7 +139,7 @@
           },
           "subject": {
             "type": "string",
-            "description": "Only with the shared secret: the token subject whose inbox to read. A call with an access token always uses its own subject and gets an error when it passes this."
+            "description": "With the shared secret: the token subject whose inbox to read. With an inbox key: only the subject of that key, which is also used without this. A call with an access token always uses its own subject and gets an error when it passes this."
           }
         },
         "required": [

@@ -92,7 +92,8 @@ public sealed class ToolArguments(IDictionary<string, JsonElement>? arguments)
     /// The subject whose inboxes a call to <c>send</c>, <c>inbox</c> or <c>ack</c> acts on. A call
     /// with an access token always uses its own subject: passing <c>subject</c> is an error, so a
     /// token never reaches another subject's inbox, and a token without a <c>sub</c> has no inbox
-    /// at all. A call with the shared secret uses the optional <c>subject</c> argument, or the
+    /// at all. A call with an inbox key uses the key's subject, and may pass only that one. A call
+    /// with the shared secret uses the optional <c>subject</c> argument, or the
     /// secret scope, null, without it.
     /// </summary>
     public string? InboxSubject(ToolCaller caller)
@@ -118,8 +119,30 @@ public sealed class ToolArguments(IDictionary<string, JsonElement>? arguments)
         {
             AddError($"'{name}' must not be empty.");
         }
+        else if (caller.InboxKey is { } key)
+        {
+            if (named is not null && !string.Equals(named, key.Subject, StringComparison.Ordinal))
+            {
+                AddError($"'{name}' is not the subject this inbox key is for.");
+            }
+
+            return key.Subject;
+        }
 
         return named;
+    }
+
+    /// <summary>The inbox a call reads: the required argument <c>name</c>, which for an inbox key must be the key's own inbox.</summary>
+    public string InboxName(ToolCaller caller)
+    {
+        const string name = "name";
+        var inbox = RequiredString(name);
+        if (!HasErrors && caller.InboxKey is { } key && !string.Equals(inbox, key.Name, StringComparison.Ordinal))
+        {
+            AddError($"'{name}' is not the inbox this inbox key is for.");
+        }
+
+        return inbox;
     }
 
     private bool TryGet(string name, out JsonElement element)

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Angelia.NET.Security;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -28,6 +30,16 @@ public class AngeliaFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     /// <summary>The shared secret this host is configured with.</summary>
     public string Secret { get; } = "test-secret-" + Guid.NewGuid().ToString("N");
+
+    /// <summary>Two keys for the inbox (<see cref="KeySubject"/>, <see cref="KeyInbox"/>), as while a key is replaced.</summary>
+    public string InboxKey { get; } = "test-key-" + Guid.NewGuid().ToString("N");
+
+    /// <inheritdoc cref="InboxKey"/>
+    public string NextInboxKey { get; } = "test-key-" + Guid.NewGuid().ToString("N");
+
+    public string KeySubject { get; } = "user-" + Guid.NewGuid().ToString("N");
+
+    public string KeyInbox { get; } = "inbox-" + Guid.NewGuid().ToString("N");
 
     /// <summary>The in-memory authorization server whose tokens this host accepts.</summary>
     public TestIdentityProvider Identity { get; } = new();
@@ -63,6 +75,8 @@ public class AngeliaFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:Postgres", ConnectionString);
         builder.UseSetting(SharedSecret.ConfigurationKey, Secret);
+        UseInboxKey(builder, 0, InboxKey);
+        UseInboxKey(builder, 1, NextInboxKey);
         builder.UseSetting(OAuthOptions.AuthorityKey, TestIdentityProvider.Authority);
         builder.UseSetting(OAuthOptions.ResourceKey, TestIdentityProvider.Resource);
         builder.UseSetting(OAuthOptions.RequiredGroupKey, TestIdentityProvider.Group);
@@ -73,6 +87,13 @@ public class AngeliaFactory : WebApplicationFactory<Program>, IAsyncLifetime
             // The signing keys come from the in-memory authorization server.
             services.AddHttpClient(SigningKeys.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => Identity.Handler);
         });
+    }
+
+    private void UseInboxKey(IWebHostBuilder builder, int index, string key)
+    {
+        builder.UseSetting($"{InboxKeys.ConfigurationKey}:{index}:Sha256", Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key))));
+        builder.UseSetting($"{InboxKeys.ConfigurationKey}:{index}:Subject", KeySubject);
+        builder.UseSetting($"{InboxKeys.ConfigurationKey}:{index}:Name", KeyInbox);
     }
 
     /// <summary>Connects to <c>/mcp</c> with the secret as a bearer header.</summary>

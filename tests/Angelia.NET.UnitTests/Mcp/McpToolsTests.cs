@@ -22,4 +22,8 @@ public sealed class McpToolsTests
             Assert.Equal("object", tool.Definition.InputSchema.GetProperty("type").GetString());
         });
     }
+
+    [Fact]
+    public void Only_inbox_is_open_to_inbox_keys() =>
+        Assert.Equal(["inbox"], McpTools.All.Where(t => t.OpenToInboxKeys).Select(t => t.Definition.Name), StringComparer.Ordinal);
 }
