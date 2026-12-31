@@ -31,7 +31,7 @@ Marcel can open every session through Remote Control, for example from the Claud
 ### Who may start a session
 
 * `spawn_session`, `stop_session`, `list_machines` and `list_sessions` need a Keycloak access token. The shared secret and an inbox key are refused, so a leaked secret cannot run code on a machine.
-* The server setting `Angelia:Spawn:AllowedClients` names the Keycloak clients whose tokens may use these tools, compared with the token's `azp` claim. Every session signs in as Marcel, so the client is what tells a claude.ai chat from a Claude Code session on a machine. With only `angelia-claude-ai` in the list, a worker session cannot start other sessions. Without the setting, nobody can.
+* The server setting `Angelia:Spawn:AllowedClients` names the Keycloak clients whose tokens may use these tools, compared with the token's `azp` claim. Every session signs in as Marcel, so the client is what tells a claude.ai chat from a Claude Code session on a machine. With only `angelia-claude-ai` in the list, a worker session cannot start other sessions. Without the setting, nobody can. A session on a machine can also reach Angelia through the claude.ai connector of its account, and its token then names the client of a claude.ai chat. The agent therefore starts every session with these four tools turned off, whatever the MCP server is called there.
 * A caller sees and stops only sessions that its own token subject started.
 
 ### Worker keys

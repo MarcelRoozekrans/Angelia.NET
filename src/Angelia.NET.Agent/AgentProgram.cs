@@ -1,5 +1,6 @@
 using Angelia.NET.Agent.Configuration;
 using Angelia.NET.Agent.Server;
+using Angelia.NET.Agent.Sessions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -8,8 +9,8 @@ using Microsoft.Extensions.Logging.Console;
 namespace Angelia.NET.Agent;
 
 /// <summary>
-/// The worker agent: it reads its config, connects out to an Angelia.NET server and reports that this machine is there.
-/// It opens no port.
+/// The worker agent: it reads its config, connects out to an Angelia.NET server, and starts and stops the Claude Code
+/// sessions that a hub asks for. It opens no port.
 /// </summary>
 internal static class AgentProgram
 {
@@ -20,6 +21,11 @@ internal static class AgentProgram
 
     public static async Task<int> Main(string[] args)
     {
+        if (args is [Launcher.Verb, var file])
+        {
+            return Launcher.Run(file);
+        }
+
         if (ConfigPath(args) is not { } path)
         {
             await Console.Error.WriteLineAsync(Usage).ConfigureAwait(false);
@@ -33,6 +39,12 @@ internal static class AgentProgram
             return ConfigurationError;
         }
 
+        if (!Tmux.IsInstalled(Environment.GetEnvironmentVariable("PATH")))
+        {
+            await Console.Error.WriteLineAsync("The agent refuses to start. There is no tmux on the PATH.").ConfigureAwait(false);
+            return ConfigurationError;
+        }
+
         // Empty: no appsettings.json from the current folder and no environment variables that change how the agent runs.
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.Logging.AddSimpleConsole(options =>
@@ -40,20 +52,28 @@ internal static class AgentProgram
             options.SingleLine = true;
             options.ColorBehavior = LoggerColorBehavior.Disabled;
         });
-        AddAgent(builder.Services, settings.Value, ServerConnection.CreateHandler(settings.Value.Server));
+        AddAgent(builder.Services, settings.Value, AgentPaths.FromEnvironment(Environment.GetEnvironmentVariable), ServerConnection.CreateHandler(settings.Value.Server));
         using var host = builder.Build();
         await host.RunAsync().ConfigureAwait(false);
         return 0;
     }
 
     /// <summary>Everything the agent runs, with <paramref name="handler"/> as its way to the server.</summary>
-    internal static void AddAgent(IServiceCollection services, AgentSettings settings, HttpMessageHandler handler)
+    internal static void AddAgent(IServiceCollection services, AgentSettings settings, AgentPaths paths, HttpMessageHandler handler)
     {
         services.AddSingleton(settings);
+        services.AddSingleton(paths);
+        services.AddSingleton(SessionTimings.Default);
         services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<Tmux>();
+        services.AddSingleton<FolderTrust>();
+        services.AddSingleton<ClaudeSessionFile>();
+        services.AddSingleton<SessionManager>();
         services.AddSingleton(_ => new ServerConnection(settings, handler));
         services.AddSingleton<IWorkerApi>(sp => sp.GetRequiredService<ServerConnection>().Api);
         services.AddHostedService<HeartbeatService>();
+        services.AddHostedService<RequestService>();
+        services.AddHostedService<ReportService>();
     }
 
     /// <summary>The path after <c>--config</c>, the default path without it, or null when the arguments make no sense.</summary>

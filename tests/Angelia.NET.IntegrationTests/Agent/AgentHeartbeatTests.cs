@@ -27,7 +27,7 @@ public sealed class AgentHeartbeatTests(AngeliaFactory factory) : IClassFixture<
             TimeSpan.FromHours(24),
             TimeSpan.FromSeconds(1));
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
-        AgentProgram.AddAgent(builder.Services, settings, factory.Server.CreateHandler());
+        AgentProgram.AddAgent(builder.Services, settings, new AgentPaths("/nowhere", "/nowhere", "/nowhere", "/nowhere"), factory.Server.CreateHandler());
         using var host = builder.Build();
         await using var hub = await factory.ConnectHubAsync("user-1", cts.Token);
 

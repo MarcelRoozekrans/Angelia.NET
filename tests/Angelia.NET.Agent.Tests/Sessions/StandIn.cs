@@ -1,0 +1,158 @@
+using System.Globalization;
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
+using Angelia.NET.Agent.Configuration;
+using Angelia.NET.Agent.Sessions;
+
+namespace Angelia.NET.Agent.Tests.Sessions;
+
+/// <summary>
+/// A stand-in for the <c>claude</c> command and its files. It records its arguments, folder and environment, and makes
+/// a session file as Claude Code does. The paths have a space, so a missing quote would show.
+/// </summary>
+[SupportedOSPlatform("linux")]
+internal sealed class StandIn : IDisposable
+{
+    public static readonly SessionTimings Timings = new(TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100));
+
+    private readonly string _root = Directory.CreateTempSubdirectory("angelia agent ").FullName;
+
+    public StandIn()
+    {
+        Folder = Directory.CreateDirectory(Path.Combine(_root, "work")).FullName;
+        Claude = Path.Combine(_root, "claude");
+        Directory.CreateDirectory(Path.Combine(_root, "claude-files", "sessions"));
+        Paths = new AgentPaths(
+            Path.Combine(_root, "state"),
+            Path.Combine(_root, "claude-files"),
+            Path.Combine(_root, "claude.json"),
+            AgentBinary());
+        Trust(Folder);
+        Behave(Ready);
+    }
+
+    /// <summary>What the stand-in does once it has recorded its start: say that it is ready, and wait.</summary>
+    public static string Ready => """echo "{\"bridgeSessionId\":\"session_test\"}" > "$files/sessions/$$.json"; exec sleep 600""";
+
+    /// <summary>An id of its own: a stop ends every process on the machine with that id, also one of a test that runs next to it.</summary>
+    public static string NewId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
+
+    public string Folder { get; }
+
+    public string Claude { get; }
+
+    public AgentPaths Paths { get; }
+
+    public AgentSettings Settings(Uri? server = null, string machine = "machine-one", string key = "key", int maxSessions = 2) => new(
+        server ?? new Uri("http://localhost:8080"),
+        machine,
+        new WorkerKey(key),
+        Claude,
+        "plan",
+        maxSessions,
+        new Dictionary<string, string>(StringComparer.Ordinal) { ["app"] = Folder },
+        TimeSpan.FromHours(24),
+        TimeSpan.FromSeconds(1));
+
+    /// <summary>Replaces what the stand-in does after it recorded its start.</summary>
+    public void Behave(string script)
+    {
+        File.WriteAllText(Claude, $"""
+            #!/bin/bash
+            root='{_root}'; files="$root/claude-files"
+            printf '%s\0' "$@" > "$root/$ANGELIA_AGENT_SESSION.args"
+            pwd > "$root/$ANGELIA_AGENT_SESSION.pwd"
+            env -0 > "$root/$ANGELIA_AGENT_SESSION.env"
+            {script}
+            """);
+        File.SetUnixFileMode(Claude, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    public void Trust(params string[] folders)
+    {
+        var projects = new JsonObject();
+        foreach (var folder in folders)
+        {
+            projects[folder] = new JsonObject { ["hasTrustDialogAccepted"] = true };
+        }
+
+        File.WriteAllText(Paths.ClaudeConfig, new JsonObject { ["projects"] = projects }.ToJsonString());
+    }
+
+    public bool WasStarted(string id) => File.Exists(Path.Combine(_root, id + ".args"));
+
+    public string[] Arguments(string id) => Recorded(id, "args").Split('\0')[..^1];
+
+    public string StartedIn(string id) => Recorded(id, "pwd").TrimEnd('\n');
+
+    public string[] EnvironmentOf(string id) => Recorded(id, "env").Split('\0');
+
+    /// <summary>The processes that carry the id, found in another way than the agent does.</summary>
+    public static IReadOnlyList<int> Processes(string id) => Where(pid => Read(pid, "environ").Contains("ANGELIA_AGENT_SESSION=" + id, StringComparison.Ordinal));
+
+    /// <summary>The processes with this text in their command line.</summary>
+    public static IReadOnlyList<int> WithArgument(string text) => Where(pid => Read(pid, "cmdline").Contains(text, StringComparison.Ordinal));
+
+    private static IReadOnlyList<int> Where(Func<int, bool> condition) =>
+    [
+        .. Directory.EnumerateDirectories("/proc")
+            .Select(static p => int.TryParse(Path.GetFileName(p), NumberStyles.None, CultureInfo.InvariantCulture, out var pid) ? pid : 0)
+            .Where(pid => pid != 0 && condition(pid)),
+    ];
+
+    public void Dispose()
+    {
+        // Every process that the stand-ins of this test started, and then their tmux server.
+        foreach (var args in Directory.EnumerateFiles(_root, "*.args"))
+        {
+            foreach (var pid in Processes(Path.GetFileNameWithoutExtension(args)))
+            {
+                _ = Native.Kill(pid, Native.SigKill);
+            }
+        }
+
+        Tmux("kill-server");
+        Directory.Delete(_root, recursive: true);
+    }
+
+    /// <summary>Runs a tmux command on the server of the agent and returns its output.</summary>
+    public string Tmux(params string[] arguments)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo("tmux", ["-S", Paths.TmuxSocket, .. arguments])
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        using var process = System.Diagnostics.Process.Start(start)!;
+        var output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        return output;
+    }
+
+    /// <summary>
+    /// The agent in the output of its own project, <c>src/Angelia.NET.Agent/bin/...</c>. The copy next to a test can miss
+    /// assemblies that the framework of the test has.
+    /// </summary>
+    private static string AgentBinary()
+    {
+        var output = new DirectoryInfo(AppContext.BaseDirectory);
+        var repository = output.Parent!.Parent!.Parent!.Parent!.Parent!;
+        return Path.Combine(repository.FullName, "src", "Angelia.NET.Agent", "bin", output.Parent.Name, output.Name, "Angelia.NET.Agent");
+    }
+
+    private static string Read(int pid, string file)
+    {
+        try
+        {
+            return File.ReadAllText(string.Create(CultureInfo.InvariantCulture, $"/proc/{pid}/{file}"));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return "";
+        }
+    }
+
+    private string Recorded(string id, string what) => File.ReadAllText(Path.Combine(_root, $"{id}.{what}"));
+}

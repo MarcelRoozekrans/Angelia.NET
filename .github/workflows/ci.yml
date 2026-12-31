@@ -61,6 +61,10 @@ jobs:
       - name: Build
         run: dotnet build Angelia.NET.slnx --no-restore -c Release
 
+      # The agent runs its sessions in tmux, and its tests use a real one.
+      - name: Install tmux
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends tmux
+
       - name: Test
         run: dotnet test Angelia.NET.slnx --no-build -c Release
 

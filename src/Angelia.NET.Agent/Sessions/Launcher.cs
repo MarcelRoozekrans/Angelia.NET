@@ -1,0 +1,113 @@
+using System.Collections;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+
+namespace Angelia.NET.Agent.Sessions;
+
+/// <summary>
+/// The agent's binary as tmux starts it, with <c>launch</c> and the path of a <see cref="LaunchFile"/>. It starts
+/// <c>claude</c> without a shell, and stays as its parent until every process of the session has ended. tmux only sees the
+/// path, because it reads some text in its arguments as commands of its own; see docs/agent-notes.md.
+/// </summary>
+internal static class Launcher
+{
+    public const string Verb = "launch";
+
+    /// <summary>What comes behind the path of the launch file for the file that says why <c>claude</c> could not be started.</summary>
+    public const string ErrorSuffix = ".error";
+
+    /// <summary>What comes behind the path of the launch file for the file with the process id of <c>claude</c>.</summary>
+    public const string PidSuffix = ".pid";
+
+    private static readonly TimeSpan Grace = TimeSpan.FromSeconds(5);
+
+    public static int Run(string path)
+    {
+        LaunchFile launch;
+        using (var file = File.OpenRead(path))
+        {
+            launch = JsonSerializer.Deserialize(file, LaunchFileJsonContext.Default.LaunchFile)!;
+        }
+
+        File.Delete(path);
+        Environment.CurrentDirectory = launch.Folder;
+        var environment = Environment.GetEnvironmentVariables().Cast<DictionaryEntry>()
+            .Where(static v => v.Key is not "PWD" and not "OLDPWD")
+            .Select(static v => $"{v.Key}={v.Value}")
+            .Append("PWD=" + launch.Folder);
+
+        // From here on a process of the session whose own parent ends becomes a child of this one, whatever it did to
+        // its environment, group or terminal.
+        Native.BecomeSubreaper();
+        var (claude, error) = Native.Spawn(launch.Command, launch.Arguments, environment);
+        if (error is not null)
+        {
+            // The window closes with this process, so what is written in it would be lost.
+            File.WriteAllText(path + ErrorSuffix, error);
+            return 1;
+        }
+
+        Native.IgnoreKeys();
+        var ended = false;
+
+        // The window closing reaches only this process, so it has to pass that on. It stays itself, to end the rest.
+        void End(PosixSignalContext signal)
+        {
+            signal.Cancel = true;
+            foreach (var number in (int[])[Native.SigTerm, Native.SigKill])
+            {
+                if (!Volatile.Read(ref ended))
+                {
+                    _ = Native.Kill(claude, number);
+                    Thread.Sleep(Grace);
+                }
+            }
+        }
+
+        using var hangUp = PosixSignalRegistration.Create(PosixSignal.SIGHUP, End);
+        using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, End);
+        File.WriteAllText(path + PidSuffix, claude.ToString(CultureInfo.InvariantCulture));
+
+        // Everything that ends below this process is cleaned up here, as init would do it.
+        while (Native.WaitForChild(block: true) is var child && child != claude && child > 0)
+        {
+        }
+
+        Volatile.Write(ref ended, true);
+
+        EndChildren();
+        File.Delete(path + PidSuffix);
+        return 0;
+    }
+
+    /// <summary>
+    /// Ends what is left after <c>claude</c>. When a child ends, its own children come here, so this goes on until there
+    /// are none. One that cannot be ended, because it runs as another user, is left.
+    /// </summary>
+    private static void EndChildren()
+    {
+        foreach (var signal in (int[])[Native.SigTerm, Native.SigKill])
+        {
+            var signalled = new HashSet<int>();
+            var until = Environment.TickCount64 + (long)Grace.TotalMilliseconds;
+            while (Environment.TickCount64 < until)
+            {
+                switch (Native.WaitForChild(block: false))
+                {
+                    case < 0:
+                        return;
+                    case > 0:
+                        continue;
+                }
+
+                foreach (var pid in SessionProcesses.ChildrenOf(Environment.ProcessId).Where(signalled.Add))
+                {
+                    _ = Native.Kill(pid, signal);
+                }
+
+                Thread.Sleep(20);
+            }
+        }
+    }
+}

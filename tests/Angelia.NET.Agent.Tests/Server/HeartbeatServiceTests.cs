@@ -40,7 +40,7 @@ public sealed class HeartbeatServiceTests
         Assert.Single(lines, l => l.Contains("Connection refused", StringComparison.Ordinal));
         Assert.Single(lines, l => l.Contains("does not know this worker key", StringComparison.Ordinal));
         Assert.Single(lines, l => l.Contains("status 502", StringComparison.Ordinal));
-        Assert.Single(lines, l => l.EndsWith("Connected ", StringComparison.Ordinal));
+        Assert.Single(lines, l => l.Contains("The heartbeat works", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, l => l.Contains(Key, StringComparison.Ordinal));
     }
 
@@ -75,7 +75,7 @@ public sealed class HeartbeatServiceTests
         using var log = new LogLines();
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.Logging.SetMinimumLevel(LogLevel.Trace).AddProvider(log);
-        AgentProgram.AddAgent(builder.Services, settings, server);
+        AgentProgram.AddAgent(builder.Services, settings, new AgentPaths("/nowhere", "/nowhere", "/nowhere", "/nowhere"), server);
         using var host = builder.Build();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await host.StartAsync(deadline.Token);
