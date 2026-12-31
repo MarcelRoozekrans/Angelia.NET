@@ -36,9 +36,15 @@ public static class McpServerSetup
                         throw new McpProtocolException($"Unknown tool: '{name}'", McpErrorCode.InvalidParams);
                     }
 
+                    var caller = ToolCaller.From(request.User);
+                    if (caller.InboxKey is not null && !tool.OpenToInboxKeys)
+                    {
+                        return ValueTask.FromResult(ToolResults.Error($"An inbox key cannot call '{name}'; it can only read its own inbox."));
+                    }
+
                     var scope = request.Services
                         ?? throw new InvalidOperationException("The MCP request carries no service provider.");
-                    return tool.Invoke(scope, request.Params?.Arguments, ToolCaller.From(request.User), cancellationToken);
+                    return tool.Invoke(scope, request.Params?.Arguments, caller, cancellationToken);
                 };
             })
             // Stateless: every request stands alone, so a client keeps working after the

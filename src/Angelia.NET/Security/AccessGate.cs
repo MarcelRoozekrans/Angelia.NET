@@ -5,9 +5,10 @@ namespace Angelia.NET.Security;
 
 /// <summary>
 /// Lets a request through only with <c>Authorization: Bearer &lt;value&gt;</c>: a value that
-/// matches the shared secret is accepted, compared in constant time; any other value is
-/// validated as an OAuth access token by <see cref="AccessTokens"/>, and must also carry the
-/// required group. The path form <c>/mcp/&lt;secret&gt;</c> of v0.1 is gone: any path below
+/// matches the shared secret is accepted, compared in constant time; a value that matches an inbox
+/// key is accepted as a caller that can only read that key's inbox, marked with
+/// <see cref="InboxKeyIdentity"/>; any other value is validated as an OAuth access token by
+/// <see cref="AccessTokens"/>, and must also carry the required group. The path form <c>/mcp/&lt;secret&gt;</c> of v0.1 is gone: any path below
 /// <c>/mcp</c> gets 401 before routing, also with a valid header, so a secret in the path never
 /// reaches routing's own logs. <see cref="SecretRedaction"/> still keeps that path segment out of
 /// the hosting logs and traces.
@@ -56,6 +57,14 @@ public static class AccessGate
 
         if (access.Secret?.Matches(bearer) == true)
         {
+            await next(context).ConfigureAwait(false);
+            return;
+        }
+
+        // A caller of its own kind: without a user the request would count as the shared secret.
+        if (access.InboxKeys.Find(bearer) is { } inboxKey)
+        {
+            context.User = InboxKeyIdentity.PrincipalFor(inboxKey);
             await next(context).ConfigureAwait(false);
             return;
         }
