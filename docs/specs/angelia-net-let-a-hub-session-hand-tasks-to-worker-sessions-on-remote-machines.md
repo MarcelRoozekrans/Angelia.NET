@@ -67,7 +67,7 @@ Marcel can open every session through Remote Control, for example from the Claud
 * Sessions that run a goal until it is met, next to sessions that run a prompt once (Marcel, 2026-12-31).
 * Each spawned session gets its own Angelia channel.
 * After a session has posted its result and the hub has not stopped it within the configured time-out, the worker stops it (Marcel, 2026-12-21).
-* The worker reports each session's status (starting, running, failed, stopped) and its Remote Control link, and `list_sessions` returns them (Marcel, 2026-12-21).
+* The worker reports each session's status (starting, running, failed, stopped) and its Remote Control link when it can be read, and `list_sessions` returns them (Marcel, 2026-12-21).
 * The gotchas handled by the worker: a folder whose trust is not accepted beforehand is refused, and the `claude` command is called by its full path from the config, so a non-interactive environment without `~/.local/bin` on PATH still works.
 
 **Out**
@@ -94,7 +94,7 @@ Marcel can open every session through Remote Control, for example from the Claud
 7. A session started with a `goal` runs as an active `/goal` and keeps working without anyone opening it, until its result is posted on its channel. When Angelia cannot be reached to post it, the session stops after a few attempts.
 8. A session started with a `prompt` begins at once, and posts a waiting message with its question before it waits for an answer.
 9. When the task ends, the session posts one result message on its channel, and a hub that is in `wait` on that channel receives it. For a session that could not post, `list_sessions` shows that no result was posted.
-10. `list_sessions` returns the caller's sessions with their id, machine, folder key, name, status, start time, Remote Control link and whether a result was posted, optionally filtered by machine.
+10. `list_sessions` returns the caller's sessions with their id, machine, folder key, name, status, start time, Remote Control link when there is one, and whether a result was posted, optionally filtered by machine.
 11. `stop_session(id)` stops a session that the caller started by ending its `claude` process and closing its tmux window, and its status becomes stopped. No process of that session is left running. A session that Angelia did not start cannot be stopped.
 12. When the worker agent restarts, the sessions still running on its machine are reported again, and sessions that are gone are reported as stopped.
 13. The worker agent only makes outbound connections to Angelia, and the Angelia server stores no SSH keys, no machine credentials and no worker keys, only their hashes.
@@ -116,7 +116,7 @@ All agreed by Marcel on 2026-12-31.
 
 ## Open questions
 
-* *How does the agent read a session's Remote Control link? Claude Code shows it in the terminal, and no command that returns it was found on 2026-12-31. The first issue checks this. If it cannot be read reliably, the link becomes optional and the session is found by its name in the Claude app.*
+None. How the agent reads a session's Remote Control link was open until [#59](https://github.com/MarcelRoozekrans/Angelia.NET/issues/59): it can be read, but only from a file that Claude Code does not document. The link is therefore optional, and a session without one is found by its name in the Claude app. [How Claude Code behaves when the agent starts it](../agent-notes.md) has the details.
 
 ## Tasks
 
