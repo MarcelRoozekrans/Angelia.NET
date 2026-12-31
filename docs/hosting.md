@@ -209,10 +209,10 @@ Up to 0.3 the hook called with the shared secret, from `ANGELIA_SECRET`. The new
 
 1. Deploy the server, 0.4 or newer. The old hook keeps working.
 2. [Make a key](#inbox-keys) for the hook's inbox, add its entry to the server configuration and restart the server.
-3. Only for a hook that ran without `ANGELIA_SUBJECT`: it read the secret scope, the inbox without a subject, which no key can read. First have every sender that uses the shared secret pass `subject`, the subject in the key's entry, to `send`, or stop it until it does; otherwise a message can still land in the old inbox after you emptied it. Then, over a connection that uses the shared secret, call `inbox` with the hook's inbox name and without `subject`, handle the messages and `ack` them, until none are left.
+3. Only for a hook that ran without `ANGELIA_SUBJECT`: it read the secret scope, the inbox without a subject, which no key can read. First have every sender that uses the shared secret pass `subject`, the subject in the key's entry, to `send`, or stop it until it does. Wait until every `send` they made without `subject` has returned: a call that is still under way can add a message to the old inbox after you emptied it. Then, over a connection that uses the shared secret, call `inbox` with the hook's inbox name and without `subject`, handle the messages and `ack` them, until none are left.
 4. On the machine that runs the hook, set `ANGELIA_INBOX_KEY` and `ANGELIA_SUBJECT`, and remove `ANGELIA_SECRET`.
 5. Replace the hook script on that machine with the one of the new release, and restart the Claude Code sessions there from an environment that has the new variables and not `ANGELIA_SECRET`. A running session keeps the environment it started with.
-6. Only for a hook that ran without `ANGELIA_SUBJECT`: look in the old inbox once more, as in step 3, and handle and `ack` what is there. A `send` that was still under way in step 3 can have arrived after you emptied it.
+6. Only for a hook that ran without `ANGELIA_SUBJECT`: look in the old inbox once more, as in step 3, and handle and `ack` what is there. This finds the messages of a sender that step 3 missed; if there are any, move that sender over and check again.
 7. Rotate the shared secret, because every session that ran the hook has held it: set a new value for `Angelia__Secret`, restart the server and update the scripts and clients that use it.
 
 ### The instruction for cloud and claude.ai sessions
