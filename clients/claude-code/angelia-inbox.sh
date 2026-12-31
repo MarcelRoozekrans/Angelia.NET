@@ -4,13 +4,13 @@
 # was not listening when the message was sent. It only reads: the session acknowledges with the ack tool once it has
 # handled the messages. See docs/hosting.md for the setup.
 #
-#   ANGELIA_URL      the server, such as https://<host>
-#   ANGELIA_NAME     the inbox name of this session, such as claude-code-session
-#   ANGELIA_SECRET   the shared secret; the hook cannot use Claude Code's own sign-in
-#   ANGELIA_SUBJECT  the subject whose inbox to read: the sub of your Keycloak account. Without it, the secret scope.
+#   ANGELIA_URL        the server, such as https://<host>
+#   ANGELIA_NAME       the inbox name of this session, such as claude-code-session
+#   ANGELIA_INBOX_KEY  the inbox key, which can read this one inbox and nothing else
+#   ANGELIA_SUBJECT    the subject whose inbox the key reads: the sub of your Keycloak account
 #
 # With no unread messages it prints nothing. Whatever goes wrong, it prints at most one line and exits 0, so a server
-# that is down never blocks a prompt. It never prints the secret: curl reads it from stdin, not from its arguments.
+# that is down never blocks a prompt. It never prints the key: curl reads it from stdin, not from its arguments.
 # Needs curl and jq.
 set -uo pipefail
 
@@ -18,13 +18,18 @@ note() { printf 'Angelia inbox: %s\n' "$1"; exit 0; }
 
 url="${ANGELIA_URL:-}"
 name="${ANGELIA_NAME:-}"
-secret="${ANGELIA_SECRET:-}"
+key="${ANGELIA_INBOX_KEY:-}"
 subject="${ANGELIA_SUBJECT:-}"
-[ -n "$url" ] && [ -n "$name" ] && [ -n "$secret" ] || note "set ANGELIA_URL, ANGELIA_NAME and ANGELIA_SECRET to read the inbox."
+missing=""
+[ -n "$url" ] || missing+=" ANGELIA_URL"
+[ -n "$name" ] || missing+=" ANGELIA_NAME"
+[ -n "$key" ] || missing+=" ANGELIA_INBOX_KEY"
+[ -n "$subject" ] || missing+=" ANGELIA_SUBJECT"
+[ -z "$missing" ] || note "not set, so the inbox was not read:$missing."
 command -v curl > /dev/null && command -v jq > /dev/null || note "the hook needs curl and jq."
 url="${url%/}"
 
-# The secret goes in a header, so it may only cross the network encrypted: https, or plain http to this machine. The
+# The key goes in a header, so it may only cross the network encrypted: https, or plain http to this machine. The
 # host is read from the authority, which ends at the first /, ? or # and starts after any user info, so neither
 # http://localhost@example.com nor http://example.com?@localhost counts as local.
 authority="${url#*://}"
@@ -38,23 +43,21 @@ case "$url" in
   https://*) ;;
   http://*)
     if [ "$host" != localhost ] && [ "$host" != '[::1]' ] && ! [[ "$host" =~ ^127(\.[0-9]{1,3}){3}$ ]]; then
-      note "ANGELIA_URL must use https unless it points to this machine, so the secret is never sent in the clear."
+      note "ANGELIA_URL must use https unless it points to this machine, so the key is never sent in the clear."
     fi
     ;;
   *) note "ANGELIA_URL must start with https://." ;;
 esac
 
-if [ -n "$subject" ]; then
-  arguments="$(jq -cn --arg n "$name" --arg s "$subject" '{name:$n,subject:$s}')"
-else
-  arguments="$(jq -cn --arg n "$name" '{name:$n}')"
-fi
-request="$(jq -cn --argjson a "$arguments" '{jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"inbox",arguments:$a}}')"
+# The subject goes along although the key implies it, so the server refuses a subject that is not the key's. Otherwise
+# the ack line below would send the session to another inbox.
+request="$(jq -cn --arg n "$name" --arg s "$subject" \
+  '{jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"inbox",arguments:{name:$n,subject:$s}}}')"
 
-# The header with the secret goes through curl's config on stdin, which keeps it out of the process list. In that
+# The header with the key goes through curl's config on stdin, which keeps it out of the process list. In that
 # config a quoted value takes \ and " escaped, and a newline cannot be written at all.
-case "$secret" in *$'\n'* | *$'\r'*) note "ANGELIA_SECRET holds a line break, which no header can carry." ;; esac
-quoted="${secret//\\/\\\\}"
+case "$key" in *$'\n'* | *$'\r'*) note "ANGELIA_INBOX_KEY holds a line break, which no header can carry." ;; esac
+quoted="${key//\\/\\\\}"
 quoted="${quoted//\"/\\\"}"
 response="$(printf 'header = "Authorization: Bearer %s"\n' "$quoted" | curl -sS --connect-timeout 3 --max-time 10 \
   -K - -X POST "$url/mcp" \
@@ -66,7 +69,7 @@ response="$(printf 'header = "Authorization: Bearer %s"\n' "$quoted" | curl -sS 
 status="${response##*status=}"
 case "$status" in
   200) ;;
-  401 | 403) note "the server refused the secret (HTTP $status)." ;;
+  401 | 403) note "the server refused the inbox key (HTTP $status)." ;;
   *) note "the server answered HTTP $status." ;;
 esac
 
@@ -88,11 +91,7 @@ count="$(jq '.messages | length' <<< "$result")"
 [ "$count" -gt 0 ] || exit 0
 
 # Every ack and inbox call of the drain must reach this same inbox, or an ack could move another inbox's cursor.
-if [ -n "$subject" ]; then
-  scope="Every ack and inbox call above acts on the inbox of subject \"$subject\": over a connection signed in as that user, leave subject out; over one that uses the shared secret, pass subject \"$subject\" to each call."
-else
-  scope="Every ack and inbox call above acts on the shared secret's own inbox: make them over a connection that uses the shared secret, without subject. A signed-in connection would reach a different inbox."
-fi
+scope="Every ack and inbox call above acts on the inbox of subject \"$subject\": over a connection signed in as that user, leave subject out; over one that uses the shared secret, pass subject \"$subject\" to each call; over one signed in as someone else, do not acknowledge."
 
 # The whole text is built first and printed only when that worked, so a failure never leaves half a context.
 context="$(jq -r --arg name "$name" --arg scope "$scope" '

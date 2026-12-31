@@ -105,6 +105,9 @@ jobs:
     env:
       ANGELIA_AUTHORITY: https://auth.example/realms/example
       ANGELIA_RESOURCE: https://angelia.example/mcp
+      # The inbox of the hook test; the key for it is generated when the container starts.
+      ANGELIA_TEST_SUBJECT: hook-test-user
+      ANGELIA_TEST_NAME: hook-test
 
     services:
       postgres:
@@ -156,12 +159,19 @@ jobs:
           secret="$(openssl rand -hex 32)"
           echo "::add-mask::$secret"
           echo "ANGELIA_SECRET=$secret" >> "$GITHUB_ENV"
+          key="$(openssl rand -hex 32)"
+          echo "::add-mask::$key"
+          echo "ANGELIA_TEST_INBOX_KEY=$key" >> "$GITHUB_ENV"
+          key_hash="$(printf %s "$key" | sha256sum | cut -d ' ' -f 1)"
           docker run -d --name angelia --network host \
             -e ASPNETCORE_HTTP_PORTS=8080 \
             -e "Angelia__Secret=$secret" \
             -e "Angelia__OAuth__Authority=$ANGELIA_AUTHORITY" \
             -e "Angelia__OAuth__Resource=$ANGELIA_RESOURCE" \
             -e Angelia__OAuth__RequiredGroup=angelia-users \
+            -e "Angelia__InboxKeys__0__Sha256=$key_hash" \
+            -e "Angelia__InboxKeys__0__Subject=$ANGELIA_TEST_SUBJECT" \
+            -e "Angelia__InboxKeys__0__Name=$ANGELIA_TEST_NAME" \
             -e "ConnectionStrings__Postgres=Host=localhost;Port=5432;Username=angelia;Password=angelia;Database=angelia" \
             angelia-net:ci
           for i in $(seq 1 60); do
@@ -187,14 +197,18 @@ jobs:
           ANGELIA_URL: http://localhost:8080
         run: tests/hook/hook-test.sh
 
-      # The smoke and hook tests sent the secret as a header and in the path; neither may reach the container's log.
-      - name: Check the log does not hold the secret
+      # The smoke test sent the secret as a header and in the path, and the hook test the key as a header; neither
+      # value may reach the container's log.
+      - name: Check the log holds neither the secret nor the key
         run: |
           docker logs angelia > container.log 2>&1
           if grep -qF "$ANGELIA_SECRET" container.log; then
             echo "The container log holds the secret." >&2; exit 1
           fi
-          echo "The container log does not hold the secret."
+          if grep -qF "$ANGELIA_TEST_INBOX_KEY" container.log; then
+            echo "The container log holds the inbox key." >&2; exit 1
+          fi
+          echo "The container log holds neither the secret nor the inbox key."
 
       - name: Show the container's log
         if: always()
