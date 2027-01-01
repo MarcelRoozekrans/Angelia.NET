@@ -194,6 +194,19 @@ public sealed class SessionManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_folder_of_the_config_that_is_gone_is_one_of_the_points()
+    {
+        var settings = _claude.Settings() with { PermissionMode = "plan" };
+        Directory.Delete(_claude.Folder, recursive: true);
+        var manager = Manager(settings: settings);
+
+        await manager.StartAsync(Request(_a1, goal: "x"), Ct);
+
+        Assert.Contains("\n- folder: The folder 'app' does not exist any more. Choose", State(manager, _a1).Error, StringComparison.Ordinal);
+        Assert.Contains("\n- permission_mode: ", State(manager, _a1).Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_stop_during_the_check_wins_and_nothing_starts_after_it()
     {
         _claude.AnswerWith("auth status", "touch \"$root/checking\"; exec sleep 600");
@@ -308,6 +321,20 @@ public sealed class SessionManagerTests : IDisposable
         Assert.Equal(stop ? "stopped" : "failed", State(manager, _a1).Status);
         Assert.Empty(StandIn.WithArgument(seconds));
         Assert.Empty(StandIn.Processes(_a1));
+    }
+
+    [Fact]
+    public async Task A_tmux_server_without_sessions_has_none()
+    {
+        // For a moment it is like this after its last session has ended.
+        _claude.Paths.CreateState();
+        _claude.Tmux("start-server", ";", "set-option", "-g", "exit-empty", "off");
+        var manager = Manager();
+
+        Assert.Empty(await manager.TakeOverAsync(Ct));
+        await manager.StopAsync(_a1, Ct);
+
+        Assert.Equal("stopped", State(manager, _a1).Status);
     }
 
     [Fact]

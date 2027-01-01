@@ -280,10 +280,10 @@ internal sealed class SessionManager(
     /// <summary>Checks the machine, and makes the worktree and the window of the session. Returns what went wrong, or null.</summary>
     private async Task<string?> LaunchAsync(AgentSession session, SpawnRequest request, CancellationToken ct)
     {
-        var prepared = Prepare(request);
-        if (!prepared.IsSuccess)
+        var arguments = Prepare(request);
+        if (!arguments.IsSuccess)
         {
-            return prepared.Error;
+            return arguments.Error;
         }
 
         await session.Gate.WaitAsync(ct).ConfigureAwait(false);
@@ -302,7 +302,10 @@ internal sealed class SessionManager(
                     return problems;
                 }
 
-                folder = await worktrees.CreateAsync(session.Id, request.Folder, prepared.Value.Folder, start.Token).ConfigureAwait(false);
+                var clone = SessionFolder.Find(settings, request.Folder);
+                folder = clone.IsSuccess
+                    ? await worktrees.CreateAsync(session.Id, request.Folder, clone.Value, start.Token).ConfigureAwait(false)
+                    : clone;
 
                 // Also one that came just after the worktree was made keeps claude from starting.
                 start.Token.ThrowIfCancellationRequested();
@@ -318,7 +321,7 @@ internal sealed class SessionManager(
                 return folder.Error;
             }
 
-            var launch = new LaunchFile(settings.Claude, folder.Value, prepared.Value.Arguments, paths.ClaudeConfigDir, paths.ClaudeFolder);
+            var launch = new LaunchFile(settings.Claude, folder.Value, arguments.Value, paths.ClaudeConfigDir, paths.ClaudeFolder);
             var pid = await tmux.StartAsync(session.Id, launch, ct).ConfigureAwait(false);
             if (!pid.IsSuccess)
             {
@@ -335,20 +338,11 @@ internal sealed class SessionManager(
         }
     }
 
-    /// <summary>The folder in the clone and the arguments of <c>claude</c>, or why the request is refused. It changes nothing yet.</summary>
-    private Result<(string Folder, IReadOnlyList<string> Arguments), string> Prepare(SpawnRequest request)
-    {
-        var folder = SessionFolder.Find(settings, request.Folder);
-        if (!folder.IsSuccess)
-        {
-            return Result<(string Folder, IReadOnlyList<string> Arguments), string>.Failure(folder.Error);
-        }
-
-        var arguments = ClaudeCommand.Arguments(request, settings.PermissionMode);
-        return arguments.IsSuccess
-            ? Result<(string Folder, IReadOnlyList<string> Arguments), string>.Success((folder.Value, arguments.Value))
-            : Result<(string Folder, IReadOnlyList<string> Arguments), string>.Failure(arguments.Error);
-    }
+    /// <summary>The arguments of <c>claude</c>, or why the request is wrong in itself, whatever the state of the machine is.</summary>
+    private Result<IReadOnlyList<string>, string> Prepare(SpawnRequest request) =>
+        settings.Folders.ContainsKey(request.Folder)
+            ? ClaudeCommand.Arguments(request, settings.PermissionMode)
+            : Result<IReadOnlyList<string>, string>.Failure(SessionFolder.Unknown(request.Folder));
 
     /// <summary>Every point that failed, each on a line with what to do about it, or null when none did.</summary>
     private static string? Problems(IReadOnlyList<CheckPoint> points)

@@ -50,8 +50,11 @@ internal sealed class Tmux(AgentPaths paths)
         var (code, output, error) = await RunAsync(["list-panes", "-a", "-F", "#{session_name} #{pane_pid}"], ct).ConfigureAwait(false);
         if (code != 0)
         {
-            // Anything else must not be taken for "no sessions": the server would then hear that they all stopped.
-            return error.Contains("no server running", StringComparison.Ordinal) || error.Contains("No such file or directory", StringComparison.Ordinal)
+            // A server whose last session just ended is still there for a moment, and then has no current target. Anything
+            // else must not be taken for "no sessions": the server would then hear that they all stopped.
+            return error.Contains("no server running", StringComparison.Ordinal)
+                || error.Contains("No such file or directory", StringComparison.Ordinal)
+                || error.Contains("no current target", StringComparison.Ordinal)
                 ? []
                 : throw new InvalidOperationException("tmux cannot list the sessions: " + error);
         }
