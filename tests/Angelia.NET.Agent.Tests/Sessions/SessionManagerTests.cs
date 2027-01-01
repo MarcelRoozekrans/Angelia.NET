@@ -40,6 +40,7 @@ public sealed class SessionManagerTests : IDisposable
         Assert.Contains($"Your channel is session-{_a1}.", arguments[11], StringComparison.Ordinal);
         Assert.Equal("--", arguments[12]);
         Assert.StartsWith("/goal The task below", arguments[13], StringComparison.Ordinal);
+        Assert.Contains("was refused permission to post it", arguments[13], StringComparison.Ordinal);
         Assert.EndsWith("The build is green.", arguments[13], StringComparison.Ordinal);
         Assert.Equal(14, arguments.Length);
         Assert.Equal(_claude.Folder, _claude.StartedIn(_a1));

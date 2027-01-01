@@ -9,7 +9,7 @@
 * **Linux on x64 with glibc 2.39 or newer**, such as Debian 13 or Ubuntu 24.04, with systemd and **tmux**.
 * **Claude Code, signed in to claude.ai.** Run `claude` and sign in with your account. Remote Control does not work with an API key or a token from `claude setup-token`.
 * **Angelia connected in Claude Code**, so a session can post its result. Either the claude.ai connector of your account or a server added with `claude mcp add --scope user`; see [Configuring each client](hosting.md#configuring-each-client). Sign in to it once, and check with `/mcp` that it is connected.
-* **Permission to post.** Unless the permission mode of the sessions never asks, allow the tool in `~/.claude/settings.json`, with the name the server has on this machine:
+* **Permission to post.** Allow the tool in `~/.claude/settings.json`, with the name the server has on this machine. Without it the post waits for your answer or is refused, also in the mode `auto`, and the hub hears nothing:
 
   ```json
   { "permissions": { "allow": ["mcp__angelia__post"] } }
@@ -183,7 +183,7 @@ A session that ended its task stays open until the hub stops it or the time-out 
 | `the worker key is for a machine with another name` | `machine` in the config is not the name in the server's entry. |
 | `spawn_session` says that the trust of a folder is not accepted | Run `claude` in that folder once and accept the dialog. |
 | `spawn_session` says that the session did not get past its start dialogs | Run `claude` in that folder and answer what it asks, such as a new MCP server or signing in. |
-| A session runs, but no result comes | Open it through Remote Control. It may wait for a permission, or Angelia is not connected in Claude Code there. |
+| A session runs, but no result comes | Open it through Remote Control. It may wait for a permission, the post may have been refused because the tool is not in your allow rules, or Angelia is not connected in Claude Code there. |
 | The tools for machines are refused in your chat | The client id of its connector is not in `Angelia__Spawn__AllowedClients`. |
 
 ## Remove it

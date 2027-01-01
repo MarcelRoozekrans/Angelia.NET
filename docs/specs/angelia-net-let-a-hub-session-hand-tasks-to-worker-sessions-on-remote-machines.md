@@ -43,7 +43,7 @@ Marcel can open every session through Remote Control, for example from the Claud
 ### A goal or a prompt
 
 * `spawn_session` takes `machine`, `folder`, an optional `name`, and exactly one of `goal` and `prompt`.
-* With `goal`, the session's first input is `/goal` followed by the condition. The agent adds one clause to the condition: it is only met when the result has been posted on the session's channel, or when the session has posted that it is blocked. It also ends when posting keeps failing, so a session that cannot reach Angelia stops instead of running on without end. Together they stay within the 4,000 characters.
+* With `goal`, the session's first input is `/goal` followed by the condition. The agent adds one clause to the condition: it is only met when the result has been posted on the session's channel, or when the session has posted that it is blocked. It also ends when posting keeps failing or is refused, so a session that cannot reach Angelia or may not use it stops instead of running on without end. Together they stay within the 4,000 characters.
 * The agent passes the fixed instructions (which channel to use, and which messages to post) as an addition to the system prompt, so they hold for a goal and a prompt alike.
 * A goal session does not stop to wait for an answer, because the check after each turn would send it on. It records an open question in its result, goes on with the rest, and posts blocked when nothing is left that it can do.
 * A prompt session that needs an answer posts a waiting message with the question and stays reachable through Remote Control. The hub does not answer questions.
