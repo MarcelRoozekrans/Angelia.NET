@@ -50,7 +50,9 @@ internal sealed class ClaudeCheck(AgentSettings settings, AgentPaths paths, Sess
         var servers = AskAsync(folder, ["mcp", "list", "--json"], ct);
         var list = AskAsync(folder, ["mcp", "list"], ct);
         var plugins = AskAsync(folder, ["plugin", "list", "--json"], ct);
-        var github = tools.Any(IsGitHub) ? AskAsync("gh", folder, ["auth", "status", "--hostname", "github.com"], GitHubEnvironment, ct) : Task.FromResult<string?>(null);
+
+        // A request that counts towards no limit, made as the active account, which is the one a session uses.
+        var github = tools.Any(IsGitHub) ? AskAsync("gh", folder, ["api", "--hostname", "github.com", "--silent", "rate_limit"], GitHubEnvironment, ct) : Task.FromResult<string?>(null);
         await Task.WhenAll(status, servers, list, plugins, github).ConfigureAwait(false);
 
         var signedIn = await github.ConfigureAwait(false) is not null;
@@ -134,7 +136,7 @@ internal sealed class ClaudeCheck(AgentSettings settings, AgentPaths paths, Sess
             ? CheckPoint.Ok(CheckPoints.ToolPrefix + tool)
             : CheckPoint.Failed(
                 CheckPoints.ToolPrefix + tool,
-                "The GitHub CLI on this machine does not say that it is signed in to github.com, or it is not on the PATH of the agent. Run gh auth status there and solve what it says, or sign in with gh auth login.");
+                "The GitHub CLI on this machine is not signed in to github.com, cannot reach it, or is not on the PATH of the agent. Run gh auth status there and solve what it says, or sign in with gh auth login.");
 
     private static CheckPoint Connected(string tool, IReadOnlyList<McpServer>? servers) =>
         servers?.Any(s => s.IsConnected && string.Equals(McpServer.ShortName(s.Name), McpServer.ShortName(tool), StringComparison.OrdinalIgnoreCase)) == true

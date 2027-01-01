@@ -47,6 +47,6 @@ internal static partial class AgentLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The server does not know session {Id}")]
     public static partial void UnknownSession(ILogger logger, string id);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Session {Id}: the request could not be handled")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "The request {Id} could not be handled")]
     public static partial void RequestFailed(ILogger logger, string id, Exception exception);
 }
