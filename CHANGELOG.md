@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.6](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.4.5...v0.4.6) (2027-01-01)
+
+
+### Features
+
+* give every session a git worktree of its own ([#91](https://github.com/MarcelRoozekrans/Angelia.NET/issues/91)) ([156bdde](https://github.com/MarcelRoozekrans/Angelia.NET/commit/156bddecfe2e82aae411014b8cdc7b3fa9e702d3)), refs [#86](https://github.com/MarcelRoozekrans/Angelia.NET/issues/86)
+
 ## [0.4.5](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.4.4...v0.4.5) (2027-01-01)
 
 
