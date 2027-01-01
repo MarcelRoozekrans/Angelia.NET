@@ -46,7 +46,7 @@ internal sealed class FolderCheck(AgentSettings settings, FolderTrust trust, Ses
                 ? CheckPoint.Ok(CheckPoints.GitClone)
                 : CheckPoint.Failed(
                     CheckPoints.GitClone,
-                    $"The folder '{key}' is not in a git clone with a remote 'origin'. Offer a folder in a clone, or add the remote with git remote add origin."),
+                    $"The folder '{key}' is not in a git clone with a remote 'origin', or git cannot read it or is not on the PATH of the agent. Run git remote get-url origin in the folder on the machine and solve what it says, or offer a folder in a clone."),
             remote switch
             {
                 null => CheckPoint.NotChecked(CheckPoints.GitRemote),
