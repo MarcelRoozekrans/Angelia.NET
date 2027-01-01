@@ -19,7 +19,7 @@ internal sealed class HeartbeatService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        AgentLog.Started(logger, settings.Machine, settings.Server);
+        AgentLog.Started(logger, AgentProgram.Version, settings.Machine, settings.Server);
         using var timer = new PeriodicTimer(settings.Heartbeat, time);
         var problems = new ProblemLog(logger, "The heartbeat");
         do

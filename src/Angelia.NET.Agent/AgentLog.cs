@@ -5,8 +5,8 @@ namespace Angelia.NET.Agent;
 /// <summary>Source-generated log messages of the agent. None of them carries the worker key or text of a hub.</summary>
 internal static partial class AgentLog
 {
-    [LoggerMessage(Level = LogLevel.Information, Message = "The agent for {Machine} reports to {Server}")]
-    public static partial void Started(ILogger logger, string machine, Uri server);
+    [LoggerMessage(Level = LogLevel.Information, Message = "The agent {Version} for {Machine} reports to {Server}")]
+    public static partial void Started(ILogger logger, string version, string machine, Uri server);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{What} works")]
     public static partial void Works(ILogger logger, string what);

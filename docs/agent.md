@@ -1,0 +1,199 @@
+# The worker agent
+
+`Angelia.NET.Agent` lets a hub, such as a claude.ai chat, start a Claude Code session on one of your machines, follow it and stop it. It is a small program for Linux that runs as a user service. It connects out to your Angelia.NET server, asks for work, and starts each session in a tmux window of its own. It opens no port, and nothing connects to the machine.
+
+**Starting a session is running code on that machine.** What a hub can do there is limited by the config of the agent, which only you can change: which folders, how many sessions and which permission mode. Read [Safety](#safety) before you install it.
+
+## What the machine needs first
+
+* **Linux on x64 with glibc 2.39 or newer**, such as Debian 13 or Ubuntu 24.04, with systemd and **tmux**.
+* **Claude Code, signed in to claude.ai.** Run `claude` and sign in with your account. Remote Control does not work with an API key or a token from `claude setup-token`.
+* **Angelia connected in Claude Code**, so a session can post its result. Either the claude.ai connector of your account or a server added with `claude mcp add --scope user`; see [Configuring each client](hosting.md#configuring-each-client). Sign in to it once, and check with `/mcp` that it is connected.
+* **Permission to post.** Allow the tool in `~/.claude/settings.json`, with the name the server has on this machine. Without it the post waits for your answer or is refused, also in the mode `auto`, and the hub hears nothing:
+
+  ```json
+  { "permissions": { "allow": ["mcp__angelia__post"] } }
+  ```
+
+* **Trusted folders.** Run `claude` once in every folder that you want to offer and accept the trust dialog, and any question about an MCP server in that folder. In a git repository the root counts, also for a folder in it and for its worktrees. The agent never accepts trust itself: it refuses a folder that is not trusted, and ends a session that gets stuck in a dialog.
+
+The server must be at least the version of the agent. Upgrade the server before the agents.
+
+## Install it
+
+**1. Make a worker key** on the machine, readable by you only, and show its hash:
+
+```sh
+mkdir -p ~/.config/angelia-agent
+(umask 077; rm -f ~/.config/angelia-agent/worker.key; openssl rand -hex 32 | tr -d '\n' > ~/.config/angelia-agent/worker.key)
+sha256sum < ~/.config/angelia-agent/worker.key | cut -d ' ' -f 1
+```
+
+**2. Add the machine to the server**, with that hash, and allow the client of your hub. For a claude.ai chat that is the client id you gave to the connector, `angelia-claude-ai`. Restart the server. [Machines](hosting.md#machines) has the details.
+
+```sh
+  -e Angelia__Workers__0__Name="<machine>" \
+  -e Angelia__Workers__0__Sha256="<sha256 of the key>" \
+  -e Angelia__Spawn__AllowedClients__0="angelia-claude-ai" \
+```
+
+**3. Download the agent** of a [release](https://github.com/MarcelRoozekrans/Angelia.NET/releases) and check it:
+
+```sh
+cd "$(mktemp -d)"
+base=https://github.com/MarcelRoozekrans/Angelia.NET/releases/download/v<version>
+curl -fLO "$base/Angelia.NET.Agent-linux-x64" -fLO "$base/Angelia.NET.Agent-linux-x64.sha256" &&
+  sha256sum --check Angelia.NET.Agent-linux-x64.sha256 &&
+  install -D -m 755 Angelia.NET.Agent-linux-x64 ~/.local/bin/angelia-agent
+```
+
+**4. Write the config**, `~/.config/angelia-agent/config.json`:
+
+```json
+{
+  "server": "https://<host>",
+  "machine": "<machine>",
+  "worker_key_file": "worker.key",
+  "claude": "/home/<user>/.local/bin/claude",
+  "permission_mode": "auto",
+  "max_sessions": 2,
+  "folders": {
+    "app": "/home/<user>/projects/app"
+  }
+}
+```
+
+**5. Add the service**, `~/.config/systemd/user/angelia-agent.service`, after `mkdir -p ~/.config/systemd/user`:
+
+```ini
+[Unit]
+Description=Angelia.NET worker agent
+
+[Service]
+ExecStart=%h/.local/bin/angelia-agent
+# The sessions find their tools on this PATH.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Only the agent is stopped with the service. The sessions run on, and the next start takes them over.
+KillMode=process
+# When a session runs out of memory, only that process ends.
+OOMPolicy=continue
+Restart=always
+RestartSec=10
+# 78 means that the config is wrong. Trying again does not help.
+RestartPreventExitStatus=78
+
+[Install]
+WantedBy=default.target
+```
+
+**6. Start it**, now and at every boot. Without `enable-linger` your services, and the sessions with them, end when you log out. When it says `Access denied`, run `sudo loginctl enable-linger "$USER"` once.
+
+```sh
+loginctl enable-linger
+systemctl --user daemon-reload
+systemctl --user enable --now angelia-agent
+journalctl --user -u angelia-agent -n 20
+```
+
+The log says `The heartbeat works` once the server knows the machine, and `list_machines` in your hub shows it as online. When something in the config is wrong, the agent does not start and the log names the setting.
+
+To upgrade, repeat step 3 and run `systemctl --user restart angelia-agent`. Sessions keep running. Use `install` as above and not `cp`: a session holds the old file open, and `cp` cannot write over that.
+
+## The config
+
+`~/.config/angelia-agent/config.json`, or the file after `--config`. A setting that does not exist is an error, so a typing mistake does not go unnoticed. Comments are allowed. Restart the service after a change.
+
+| Setting | Required | What it is |
+|---|---|---|
+| `server` | yes | The address of the server without a path, `https://<host>`. Plain http is refused, except to the machine itself, because the worker key goes over this connection. |
+| `machine` | yes | The name of this machine, as in `Angelia__Workers__<n>__Name`. |
+| `worker_key_file` | one of these | A file with the worker key. A relative path starts at the folder of the config. |
+| `worker_key` | one of these | The key itself. Prefer the file, so that the config holds no secret. The environment variable `ANGELIA_WORKER_KEY` works too and goes before both. |
+| `claude` | yes | The full path of the `claude` command. Use the path that `command -v claude` prints and not the versioned file it links to, so that updates of Claude Code are picked up. |
+| `permission_mode` | yes | The permission mode of every session: `acceptEdits`, `auto`, `bypassPermissions`, `dontAsk`, `manual` or `plan`. See [The permission mode](#the-permission-mode). |
+| `max_sessions` | yes | How many sessions may run at the same time, from 1 to 100. A request above it is refused, not queued. |
+| `folders` | yes | The folders a session may start in, at most 100: a short key, which is all that a hub sees, and the full path. |
+| `result_timeout_hours` | no | How long a session stays open after it posted its last result, when the hub does not stop it. 24 by default; a fraction such as `0.5` works. |
+| `heartbeat_seconds` | no | How often the agent reports that it is there, from 1 to 300. 15 by default. After three missed reports the machine is offline. |
+
+Two agents for one account share their files. Run one agent per account.
+
+## The permission mode
+
+A session that a hub starts has nobody in front of it. A goal keeps the session working, but it approves nothing: when Claude Code asks for permission, the session waits until you answer it through Remote Control. So the mode decides what happens unattended:
+
+* `auto` lets Claude Code decide for itself which actions are safe, and does not stop to ask. It suits goals.
+* `acceptEdits` accepts changes to files and asks for most commands, so a session often waits for you.
+* `dontAsk` never asks: it refuses everything that your allow rules do not name. It is the strictest mode that still works unattended, when those rules cover the work.
+* `plan` and `manual` do not get through a task without you.
+* `bypassPermissions` runs everything without a check. Use it only on a machine or in a container that you can afford to lose. Claude Code asks once to accept this mode, so start it by hand first.
+
+A hub cannot choose or change the mode. Your own allow and deny rules in `~/.claude/settings.json` and in the project apply as well.
+
+## Safety
+
+* **Who can start a session.** Only a signed-in user, through an OAuth client in `Angelia__Spawn__AllowedClients`. The shared secret, an inbox key and a worker key cannot, and without that setting nobody can.
+* **What a session can reach.** It runs as your Linux user, with everything that user can read, change and run. The folder is where it starts, not a wall around it. For a real boundary, run the agent under an account of its own.
+* **What the text of a hub can do.** It reaches the session as a task and nothing else: not as an option of `claude`, a shell command or another slash command. It is still an instruction to an agent with your rights, so allow only clients that you trust.
+* **Why a session cannot start others.** Otherwise one bad instruction, for example in a web page that a session reads, could start sessions on all your machines. Two things prevent it. Claude Code signs in to Angelia with a client id of its own, `angelia-claude-code`, which is not in the list. And because a session can also use the claude.ai connector of your account, which has the client id of a chat, the agent starts every session with the four tools for machines turned off. That stops a session that follows a bad instruction with its tools. It is no wall against code that the session runs: that code has your sign-in of Claude Code. To shut that door too, set `"disableClaudeAiConnectors": true` in `~/.claude/settings.json` on the machine and connect Angelia with `claude mcp add`.
+* **What the server knows.** Folder keys, names, tasks, states and Remote Control links. It holds no path of a folder, no worker key, only its hash, and no login of the machine.
+* **What others can read.** The channel of a session is an ordinary channel, so everyone who may use your server can read a result. The sessions are told to put no secrets in it.
+
+When a worker key leaks, whoever has it can read the tasks for that one machine and report wrong states for it. It cannot start or stop anything. Make a new key, replace the hash on the server and restart both.
+
+## Use it from a claude.ai chat
+
+The chat needs the Angelia connector, with the client id that is in the list. Then ask for it in your own words, for example:
+
+> Use Angelia. See which machines are online, and start a session on `workstation` in the folder `app` with this goal: the test suite passes without skipped tests, and the change is on a branch with an open pull request. Wait for its result, tell me what it did, and then stop the session.
+
+The chat uses these tools for it:
+
+1. `list_machines` shows each machine, whether it is online, and its folder keys.
+2. `spawn_session` starts the session and returns its `id` and its `channel`:
+
+   ```json
+   {
+     "machine": "workstation",
+     "folder": "app",
+     "name": "green tests",
+     "goal": "The test suite passes without skipped tests, and the change is on a branch with an open pull request. Or stop after 20 turns."
+   }
+   ```
+
+   With `goal` the session works, turn after turn, until the goal holds and its result is posted. With `prompt` instead it does a task once, and may post a question and wait for you.
+3. `wait` on the channel of the session returns its message. A result starts with `Result: done`, `Result: failed` or `Result: blocked`, with a summary and open questions. A question starts with `Waiting:`.
+4. `list_sessions` shows the state of every session you started, its Remote Control link and whether a result was posted. Look there when `wait` keeps returning nothing: a session that could not reach Angelia posts no result.
+5. `stop_session` ends the session and everything it started.
+
+A good goal says what must be true at the end and how that shows, and has a limit such as a number of turns. The agent adds that the result must be posted.
+
+## Follow a session yourself
+
+* **In the Claude app** or at the link from `list_sessions`. The session has the name that the hub gave it. You can answer a question there, or take over.
+* **On the machine**, in tmux: `tmux -S ~/.local/state/angelia-agent/tmux.sock attach -t <id>`. Leave with `Ctrl-b d`.
+
+A session that ended its task stays open until the hub stops it or the time-out passes. When you end `claude` yourself, the agent reports the session as stopped.
+
+## When something is wrong
+
+| What you see | What it means |
+|---|---|
+| `the server does not know this worker key` | The hash on the server is not that of this key. Hash it without a line break, and restart the server. |
+| `the worker key is for a machine with another name` | `machine` in the config is not the name in the server's entry. |
+| `spawn_session` says that the trust of a folder is not accepted | Run `claude` in that folder once and accept the dialog. |
+| `spawn_session` says that the session did not get past its start dialogs | Run `claude` in that folder and answer what it asks, such as a new MCP server or signing in. |
+| A session runs, but no result comes | Open it through Remote Control. It may wait for a permission, the post may have been refused because the tool is not in your allow rules, or Angelia is not connected in Claude Code there. |
+| The tools for machines are refused in your chat | The client id of its connector is not in `Angelia__Spawn__AllowedClients`. |
+
+## Remove it
+
+Stop your sessions first, then:
+
+```sh
+systemctl --user disable --now angelia-agent
+tmux -S ~/.local/state/angelia-agent/tmux.sock kill-server
+rm -r ~/.local/bin/angelia-agent ~/.config/angelia-agent ~/.config/systemd/user/angelia-agent.service ~/.local/state/angelia-agent
+```
+
+Remove the entry of the machine from the server and restart it.
