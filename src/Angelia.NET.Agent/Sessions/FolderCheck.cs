@@ -34,8 +34,9 @@ internal sealed class FolderCheck(FolderTrust trust, SessionTimings timings)
         var clone = top is not null
             && await InTimeAsync(Git.RunAsync(folder, ["remote", "get-url", "origin"], deadline.Token), ct).ConfigureAwait(false) is not null;
 
-        // Git skips a broken .git on its way up, and then the hooks are those of a repository further up.
-        var trusted = trust.IsAccepted(folder) && (top is null || trust.IsAccepted(top.TrimEnd('\n')));
+        // Git skips a broken .git on its way up, and then the hooks are those of a repository further up. It ends the path
+        // with one newline; any other is of the path itself.
+        var trusted = trust.IsAccepted(folder) && (top is null || trust.IsAccepted(top.EndsWith('\n') ? top[..^1] : top));
 
         // Asking the remote can run a command from the configuration of the clone, so only once the user trusts it.
         bool? remote = clone && trusted

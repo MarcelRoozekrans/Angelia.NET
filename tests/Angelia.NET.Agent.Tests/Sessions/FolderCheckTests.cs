@@ -57,6 +57,16 @@ public sealed class FolderCheckTests : IDisposable
     }
 
     [Fact]
+    public async Task A_clone_whose_name_ends_in_a_newline_is_in_order()
+    {
+        var clone = Path.Combine(_claude.Plain, "clone\n");
+        StandIn.Git(_claude.Plain, "clone", "--quiet", _claude.Origin, clone);
+        _claude.Trust(clone);
+
+        Assert.Equal(AllOk, await CheckAsync(clone));
+    }
+
+    [Fact]
     public async Task Without_the_folder_nothing_else_is_checked()
     {
         const string expected = "folder failed, folder_trust not_checked, git_clone not_checked, git_remote not_checked";
