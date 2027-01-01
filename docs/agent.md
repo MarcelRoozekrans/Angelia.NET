@@ -136,7 +136,7 @@ A hub cannot choose or change the mode. Your own allow and deny rules in `~/.cla
 * **What a session can reach.** It runs as your Linux user, with everything that user can read, change and run. The folder is where it starts, not a wall around it. For a real boundary, run the agent under an account of its own.
 * **What the text of a hub can do.** It reaches the session as a task and nothing else: not as an option of `claude`, a shell command or another slash command. It is still an instruction to an agent with your rights, so allow only clients that you trust.
 * **Why a session cannot start others.** Otherwise one bad instruction, for example in a web page that a session reads, could start sessions on all your machines. Two things prevent it. Claude Code signs in to Angelia with a client id of its own, `angelia-claude-code`, which is not in the list. And because a session can also use the claude.ai connector of your account, which has the client id of a chat, the agent starts every session with the five tools for machines turned off. That stops a session that follows a bad instruction with its tools. It is no wall against code that the session runs: that code has your sign-in of Claude Code. To shut that door too, set `"disableClaudeAiConnectors": true` in `~/.claude/settings.json` on the machine and connect Angelia with `claude mcp add`.
-* **What the server knows.** Folder keys, names, tasks, states and Remote Control links. It holds no path of a folder, no worker key, only its hash, and no login of the machine.
+* **What the server knows.** Folder keys, names, tasks, states, Remote Control links and whether the worktree of a session stayed. It holds no path of a folder, no worker key, only its hash, and no login of the machine.
 * **What others can read.** The channel of a session is an ordinary channel, so everyone who may use your server can read a result. The sessions are told to put no secrets in it.
 
 When a worker key leaks, whoever has it can read the tasks for that one machine and report wrong states for it. It cannot start or stop anything. Make a new key, replace the hash on the server and restart both.
@@ -181,7 +181,7 @@ Every session works in a git worktree of its own, `~/.local/state/angelia-agent/
 
 The worktree stays after the session, and the agent never removes it. `list_sessions` says so, and the log of the agent has the path. To remove one:
 
-1. Look at what is in it, with `git status` and `git log HEAD --not --branches --remotes` in the folder. The second shows the commits that are on no branch. Those are lost with the worktree, so give them a branch with `git branch <name>` when you want to keep them. `git reflog` shows older ones, for example from before an amend.
+1. Look at what is in it, with `git status`, `git fetch origin` and `git log HEAD --not --branches --remotes` in the folder. The last shows the commits that are on no branch. Without the fetch it also shows commits of `origin` that your clone does not have yet. Those are lost with the worktree, so give them a branch with `git branch <name>` when you want to keep them. `git reflog` shows older ones, for example from before an amend.
 2. Run `git worktree remove --force <folder>` in the clone. `--force` also removes changes and untracked files.
 
 `git worktree list` in the clone shows all of them.
