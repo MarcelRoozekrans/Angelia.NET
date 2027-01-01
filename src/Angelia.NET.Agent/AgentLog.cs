@@ -41,7 +41,7 @@ internal static partial class AgentLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "It cannot be written down that the worktree of session {Id} stays: {Error}")]
     public static partial void WorktreeNotMarked(ILogger logger, string id, string error);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "git has no whole log of HEAD in the worktree of session {Id}, so it cannot tell whether a commit would be lost. Is core.logAllRefUpdates off in the clone, or was the log cut off?")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "git has no whole log of HEAD in the worktree of session {Id}, so it cannot tell whether a commit would be lost. Is core.logAllRefUpdates off in the clone, does the clone keep its refs in the format reftable, or did git clean up in the meantime?")]
     public static partial void WorktreeWithoutLog(ILogger logger, string id);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The worktree of session {Id} holds nothing and cannot be removed completely: {Error}")]

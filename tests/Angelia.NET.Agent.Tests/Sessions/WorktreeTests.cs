@@ -155,7 +155,7 @@ public sealed class WorktreeTests : IDisposable
     [InlineData("git branch done && git switch -q --detach done && echo x > new && git add new && " + GitAs + "commit -q -m x && " + GitAs + "rebase -q origin/main done", true)]
     [InlineData("echo x > new && git add new && " + GitAs + "commit -q -m x && git push -q origin HEAD:refs/heads/done && git checkout -q --detach origin/main", false)]
     [InlineData("git reflog expire --expire=now HEAD", true)]
-    [InlineData("git checkout -q -b done && git gc -q", false)]
+    [InlineData("git gc -q && echo x > new && git add new && " + GitAs + "commit -q -m x && git checkout -q --detach origin/main && git -c gc.reflogExpireUnreachable=now gc -q", true)]
     [InlineData("echo x > new && git add new && " + GitAs + "commit -q -m x && git checkout -q --detach origin/main && git reflog expire --expire-unreachable=now HEAD", true)]
     [InlineData("git update-index --assume-unchanged first && echo x > first", true)]
     [InlineData("git update-index --skip-worktree first && echo x > first", true)]
@@ -229,6 +229,19 @@ public sealed class WorktreeTests : IDisposable
         Assert.Empty(Manager().LeftBehind());
         Assert.False(File.Exists(left));
         Assert.True(Directory.Exists(_claude.Worktree(_a1)));
+    }
+
+    [Fact]
+    public async Task A_worktree_stays_when_the_log_of_git_cannot_be_read()
+    {
+        _claude.Behave("chmod 000 \"$(git rev-parse --git-path logs/HEAD)\"\n" + StandIn.Ready);
+        var manager = Manager();
+        await manager.StartAsync(Request(_a1), Ct);
+
+        await manager.StopAsync(_a1, Ct);
+
+        Assert.Equal("stopped", State(manager, _a1).Status);
+        Assert.True(State(manager, _a1).WorktreeKept);
     }
 
     [Fact]

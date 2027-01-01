@@ -481,21 +481,30 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
             return null;
         }
 
-        var commits = await ReadLogAsync(files.Log, ct).ConfigureAwait(false);
-        var all = await ReadLogAsync(files.Link, ct).ConfigureAwait(false);
-        if (commits.Count == 0 || !string.Equals(commits[0], start, StringComparison.Ordinal) || !commits.SequenceEqual(all, StringComparer.Ordinal))
+        try
         {
-            AgentLog.WorktreeWithoutLog(logger, id);
-            return null;
+            // Each line is "<old> <new> <who and when>", a tab and a message, the oldest first.
+            if (Native.IsSameFile(files.Log, files.Link)
+                && (await File.ReadAllLinesAsync(files.Log, ct).ConfigureAwait(false)).Select(static l => l.Split(' ', 3)).ToArray() is { Length: > 0 } lines
+                && Array.TrueForAll(lines, static l => l.Length == 3)
+                && string.Equals(lines[0][1], start, StringComparison.Ordinal))
+            {
+                return [.. lines.Select(static l => l[1]).Prepend("HEAD").Distinct(StringComparer.Ordinal)];
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Then it says nothing either.
         }
 
-        return [.. commits.Prepend("HEAD").Distinct(StringComparer.Ordinal)];
+        AgentLog.WorktreeWithoutLog(logger, id);
+        return null;
     }
 
     /// <summary>
-    /// Gives the log of HEAD a second name. git adds a line to the same file, and writes a new file when it cleans up and
-    /// leaves out old lines. So as long as both names say the same, nothing was left out. Without a log there is no link,
-    /// and then the worktree stays.
+    /// Gives the log of HEAD a second name. git adds a line to the same file, and writes a new file when it cleans up, which
+    /// can leave out old lines. So as long as both names are the same file, nothing was left out. Without a log there is no
+    /// link, and then the worktree stays. The link keeps the lines up to the first clean-up, for whoever looks for them.
     /// </summary>
     private async Task LinkLogAsync(string id, string path, CancellationToken ct)
     {
@@ -511,12 +520,6 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
         && await AskAsync(id, path, ["rev-parse", "--path-format=absolute", "--git-path", "angelia-log"], ct).ConfigureAwait(false) is { } link
             ? (log, link)
             : null;
-
-    /// <summary>The commits in a log, the oldest first. Each line is "&lt;old&gt; &lt;new&gt; &lt;who and when&gt;", a tab and a message. Empty when there is none.</summary>
-    private static async Task<IReadOnlyList<string>> ReadLogAsync(string file, CancellationToken ct) =>
-        File.Exists(file)
-            ? [.. (await File.ReadAllLinesAsync(file, ct).ConfigureAwait(false)).Select(static l => l.Split(' ', 3)).Select(static ids => ids.Length == 3 ? ids[1] : "")]
-            : [];
 
     /// <summary>
     /// Whether git keeps this folder for the worktree. <c>modules</c> is there when submodules were checked out, which can

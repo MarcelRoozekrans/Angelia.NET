@@ -16,6 +16,8 @@ internal static partial class Native
     private const nint Ignore = 1;
     private const int SetChildSubreaper = 36;
     private const int NoHang = 1;
+    private const int CurrentFolder = -100;
+    private const uint StatxInode = 0x100;
 
     /// <summary>Makes this process the parent of every descendant whose own parent ends.</summary>
     public static void BecomeSubreaper()
@@ -54,9 +56,22 @@ internal static partial class Native
     [LibraryImport("libc", EntryPoint = "link", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     public static partial int Link(string path, string second);
 
+    /// <summary>Whether two names in one file system are the same file. False when one of them is not there.</summary>
+    public static bool IsSameFile(string path, string second) => Inode(path) is { } inode && inode == Inode(second);
+
     /// <summary>The path without symbolic links, or null when it does not exist.</summary>
     [LibraryImport("libc", EntryPoint = "realpath", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     public static partial string? RealPath(string path, nint buffer = 0);
+
+    private static ulong? Inode(string path)
+    {
+        // struct statx, which is the same on every architecture: 256 bytes, with the number of the file at 32.
+        Span<byte> file = stackalloc byte[256];
+        return Statx(CurrentFolder, path, 0, StatxInode, file) == 0 ? BitConverter.ToUInt64(file[32..]) : null;
+    }
+
+    [LibraryImport("libc", EntryPoint = "statx", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int Statx(int folder, string path, int flags, uint mask, Span<byte> file);
 
     [LibraryImport("libc", EntryPoint = "posix_spawn", StringMarshalling = StringMarshalling.Utf8)]
     private static partial int PosixSpawn(out int pid, string path, nint fileActions, nint attributes, string?[] arguments, string?[] environment);
