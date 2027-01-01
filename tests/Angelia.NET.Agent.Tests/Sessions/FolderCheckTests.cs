@@ -43,6 +43,20 @@ public sealed class FolderCheckTests : IDisposable
     }
 
     [Fact]
+    public async Task The_repository_that_git_uses_must_be_trusted_also_when_a_broken_one_is_nearer()
+    {
+        var inside = Directory.CreateDirectory(Path.Combine(_claude.Folder, "src")).FullName;
+        Directory.CreateDirectory(Path.Combine(inside, ".git"));
+        _claude.Trust(inside);
+
+        Assert.Equal("folder ok, folder_trust failed, git_clone ok, git_remote not_checked", await CheckAsync(inside));
+
+        _claude.Trust(inside, _claude.Folder);
+
+        Assert.Equal(AllOk, await CheckAsync(inside));
+    }
+
+    [Fact]
     public async Task Without_the_folder_nothing_else_is_checked()
     {
         const string expected = "folder failed, folder_trust not_checked, git_clone not_checked, git_remote not_checked";
