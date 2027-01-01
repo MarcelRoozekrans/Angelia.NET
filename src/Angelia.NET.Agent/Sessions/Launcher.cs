@@ -20,6 +20,9 @@ internal static class Launcher
     /// <summary>What comes behind the path of the launch file for the file with the <see cref="ClaudeProcess"/>.</summary>
     public const string ProcessSuffix = ".process";
 
+    /// <summary>What comes behind the path of the launch file for the file that is there when a process of the session could not be ended.</summary>
+    public const string LeftSuffix = ".left";
+
     private static readonly TimeSpan Grace = TimeSpan.FromSeconds(5);
 
     public static int Run(string path)
@@ -79,16 +82,17 @@ internal static class Launcher
 
         Volatile.Write(ref ended, true);
 
-        EndChildren();
+        EndChildren(path);
         File.Delete(path + ProcessSuffix);
         return 0;
     }
 
     /// <summary>
     /// Ends what is left after <c>claude</c>. When a child ends, its own children come here, so this goes on until there
-    /// are none. One that cannot be ended, because it runs as another user, is left.
+    /// are none. One that cannot be ended, because it runs as another user, is left. The agent
+    /// cannot see it, so a file says that there is one.
     /// </summary>
-    private static void EndChildren()
+    private static void EndChildren(string path)
     {
         foreach (var signal in (int[])[Native.SigTerm, Native.SigKill])
         {
@@ -111,6 +115,11 @@ internal static class Launcher
 
                 Thread.Sleep(20);
             }
+        }
+
+        if (Native.WaitForChild(block: false) >= 0)
+        {
+            File.WriteAllText(path + LeftSuffix, "");
         }
     }
 }

@@ -73,10 +73,16 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
 
         foreach (var id in Ids(Directory.EnumerateDirectories(paths.Worktrees, "*" + RemovedSuffix)).ToArray())
         {
-            // Without an answer git has forgotten the worktree already.
-            var cleared = await CommonFolderAsync(id, PathOf(id) + RemovedSuffix, ct).ConfigureAwait(false) is not { } common
-                || await InTurnAsync(common, () => ClearAsync(id, common), ct).ConfigureAwait(false);
-            if (cleared)
+            // One that was half made is settled as the worktree of its session.
+            if (File.Exists(PathOf(id) + HalfMadeSuffix))
+            {
+                continue;
+            }
+
+            // When git cannot answer, the folder stays: it is the only thing that leads to the clone.
+            if (IsForgotten(id)
+                || (await CommonFolderAsync(id, PathOf(id) + RemovedSuffix, ct).ConfigureAwait(false) is { } common
+                    && await InTurnAsync(common, () => ClearAsync(id, common), ct).ConfigureAwait(false)))
             {
                 await DeleteAsync(id).ConfigureAwait(false);
             }
@@ -119,7 +125,7 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
         }
         finally
         {
-            // What could not be taken out of the way is left to the next run.
+            // What could not be taken out of the way yet is left to SettleAsync, which tries again.
             if (!made && !File.Exists(PathOf(id) + HalfMadeSuffix))
             {
                 await DeleteAsync(id).ConfigureAwait(false);
@@ -187,8 +193,8 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
         return true;
     }
 
-    /// <summary>Remembers that the server knows that this worktree stays, so that a next run of the agent leaves it alone.</summary>
-    public void MarkKept(string id)
+    /// <summary>Remembers that the server knows that this worktree stays, so that a next run of the agent leaves it alone. False when that failed.</summary>
+    public bool MarkKept(string id)
     {
         try
         {
@@ -196,11 +202,14 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
             {
                 File.WriteAllText(PathOf(id) + KeptSuffix, "");
             }
+
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             // Then the next run tells the server once more.
             AgentLog.WorktreeNotMarked(logger, id, e.Message);
+            return false;
         }
     }
 
@@ -345,6 +354,30 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
     }
 
     /// <summary>
+    /// Whether git does not know a worktree that was given up any more. Its file <c>.git</c> names the folder that git
+    /// keeps for it, and is gone when the worktree was deleted only in part, which comes after that.
+    /// </summary>
+    private bool IsForgotten(string id)
+    {
+        const string Start = "gitdir: ";
+        var folder = PathOf(id) + RemovedSuffix;
+        try
+        {
+            var link = File.ReadAllText(Path.Combine(folder, ".git")).TrimEnd('\n');
+            return link.StartsWith(Start, StringComparison.Ordinal) && !Directory.Exists(Path.GetFullPath(link[Start.Length..], folder));
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            AgentLog.WorktreeNotRemoved(logger, id, e.Message);
+            return false;
+        }
+    }
+
+    /// <summary>
     /// git can have found out about the new name, because it writes down the path of a worktree again when it runs in it.
     /// The folder is still there then, and holds nothing.
     /// </summary>
@@ -390,6 +423,7 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
         await AskAsync(id, path, ["rev-parse", "--show-toplevel"], ct).ConfigureAwait(false) is { } top
         && string.Equals(top, Native.RealPath(path), StringComparison.Ordinal)
         && await IsCleanAsync(id, path, ct).ConfigureAwait(false)
+        && !await MayHideEditsAsync(id, path, ct).ConfigureAwait(false)
         && !await HasAsync(id, path, "modules", ct).ConfigureAwait(false)
         && !await HasAsync(id, path, "rebase-merge", ct).ConfigureAwait(false)
         && !await HasAsync(id, path, "rebase-apply", ct).ConfigureAwait(false)
@@ -417,24 +451,43 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
     }
 
     /// <summary>
-    /// The last commit, and every commit that the session left while it was on no branch: those are only in the log that
-    /// goes with the worktree. A commit that it gave up itself, by an amend, a rebase, a reset or by deleting its branch,
-    /// does not count. Null when there is no such log.
+    /// Whether a file has a flag that tells git not to look at it, so that an edit of it would not show. git sets the flag
+    /// skip-worktree itself on what a sparse checkout leaves out. A file that is not there then has no edit.
+    /// </summary>
+    private async Task<bool> MayHideEditsAsync(string id, string path, CancellationToken ct)
+    {
+        if (await AskAsync(id, path, ["ls-files", "-v", "-z"], ct).ConfigureAwait(false) is not { } files)
+        {
+            return true;
+        }
+
+        // A letter and a space come before each name: a small one for assume-unchanged, and S for skip-worktree.
+        var flagged = files.Split('\0', StringSplitOptions.RemoveEmptyEntries).Where(static f => char.IsAsciiLetterLower(f[0]) || f[0] == 'S').ToArray();
+        return flagged.Length > 0
+            && (flagged.Any(f => f[0] != 'S' || Path.Exists(Path.Combine(path, f[2..])))
+                || await AskAsync(id, path, ["config", "--type=bool", "--default=false", "--get", "core.sparseCheckout"], ct).ConfigureAwait(false) is not "true");
+    }
+
+    /// <summary>
+    /// Every commit that HEAD of the worktree ever pointed to. It does not matter how it got there or why it left: one that
+    /// is on no branch now may be wanted. Null when the log does not go back to the start, because then one can be missing.
     /// </summary>
     private async Task<IReadOnlyList<string>?> CommitsAsync(string id, string path, CancellationToken ct)
     {
-        if (await AskAsync(id, path, ["reflog", "show", "--format=%H %gs", "HEAD"], ct).ConfigureAwait(false) is not { } log)
+        if (await AskAsync(id, path, ["rev-parse", "--verify", StartRef], ct).ConfigureAwait(false) is not { } start
+            || await AskAsync(id, path, ["reflog", "show", "--format=%H", "HEAD"], ct).ConfigureAwait(false) is not { } log)
         {
             return null;
         }
 
-        if (await Git.ExecuteAsync(path, ["reflog", "exists", "HEAD"], ct).ConfigureAwait(false) is not { Code: 0 })
+        var commits = log.Split('\n');
+        if (!string.Equals(commits[^1], start, StringComparison.Ordinal))
         {
             AgentLog.WorktreeWithoutLog(logger, id);
             return null;
         }
 
-        return [.. HeadLog.LeftCommits(log).Prepend("HEAD").Distinct(StringComparer.Ordinal)];
+        return [.. commits.Prepend("HEAD").Distinct(StringComparer.Ordinal)];
     }
 
     /// <summary>

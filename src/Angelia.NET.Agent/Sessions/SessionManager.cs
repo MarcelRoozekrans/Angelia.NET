@@ -78,7 +78,7 @@ internal sealed class SessionManager(
                 await tmux.CloseAsync(session.Id, ct).ConfigureAwait(false);
             }
 
-            Fail(session, error, ended ? await worktrees.SettleAsync(session.Id, ct).ConfigureAwait(false) : worktrees.Keep(session.Id));
+            Fail(session, error, ended ? await SettleAsync(session.Id, ct).ConfigureAwait(false) : worktrees.Keep(session.Id));
         }
         finally
         {
@@ -216,7 +216,7 @@ internal sealed class SessionManager(
                 session.State = session.State with
                 {
                     Status = SessionStatus.Stopped,
-                    WorktreeKept = await worktrees.SettleAsync(id, ct).ConfigureAwait(false),
+                    WorktreeKept = await SettleAsync(id, ct).ConfigureAwait(false),
                 };
                 AgentLog.SessionStopped(logger, id);
             }
@@ -269,13 +269,18 @@ internal sealed class SessionManager(
     /// <summary>Forgets a session that ended and whose end the server knows.</summary>
     public void Forget(AgentSession session)
     {
-        if (session.State.WorktreeKept)
+        // Without the mark the next run looks at the worktree again, and then it still has to know this.
+        if (!session.State.WorktreeKept || worktrees.MarkKept(session.Id))
         {
-            worktrees.MarkKept(session.Id);
+            tmux.ForgetLeftProcess(session.Id);
         }
 
         _sessions.TryRemove(session.Id, out _);
     }
+
+    /// <summary>Removes the worktree of a session that has ended, unless something would be lost or may still use it. True when it stays.</summary>
+    private async Task<bool> SettleAsync(string id, CancellationToken ct) =>
+        tmux.HasLeftProcess(id) ? worktrees.Keep(id) : await worktrees.SettleAsync(id, ct).ConfigureAwait(false);
 
     /// <summary>The ids of the server are letters and digits. The id becomes a name in tmux and a file name.</summary>
     private static bool IsId(string id) => id.Length is > 0 and <= MaxIdLength && id.All(char.IsAsciiLetterOrDigit);

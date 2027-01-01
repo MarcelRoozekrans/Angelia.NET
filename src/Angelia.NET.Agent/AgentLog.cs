@@ -35,13 +35,13 @@ internal static partial class AgentLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Session {Id} is stopped")]
     public static partial void SessionStopped(ILogger logger, string id);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The worktree of session {Id} stays, because it has changes, a commit that is on no branch, submodules, a worktree inside it, an unfinished rebase or a lock, or because that is not certain: {Path}")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The worktree of session {Id} stays, because it has changes, a file whose changes git does not look at, a commit that is on no branch, submodules, a worktree inside it, an unfinished rebase, a lock or a process that cannot be ended, or because that is not certain: {Path}")]
     public static partial void WorktreeKept(ILogger logger, string id, string path);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "It cannot be written down that the worktree of session {Id} stays: {Error}")]
     public static partial void WorktreeNotMarked(ILogger logger, string id, string error);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "git keeps no log of HEAD in the worktree of session {Id}, so it cannot tell whether a commit would be lost. Is core.logAllRefUpdates off in the clone?")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "git has no whole log of HEAD in the worktree of session {Id}, so it cannot tell whether a commit would be lost. Is core.logAllRefUpdates off in the clone, or was the log cut off?")]
     public static partial void WorktreeWithoutLog(ILogger logger, string id);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The worktree of session {Id} holds nothing and cannot be removed completely: {Error}")]

@@ -143,15 +143,21 @@ public sealed class WorktreeTests : IDisposable
     [InlineData("git switch -q -c done && echo x > new", true)]
     [InlineData("rm .git", true)]
     [InlineData("echo x > new && git add new && " + GitAs + "commit -q -m x && git switch -q -c done origin/main", true)]
-    [InlineData("git switch -q -c done && echo x > new && git add new && " + GitAs + "commit -q -m x && " + GitAs + "commit -q --amend -m y && git checkout -q --detach origin/main", false)]
-    [InlineData("git switch -q -c merged && echo x > new && git add new && " + GitAs + "commit -q -m x && git switch -q -c done origin/main && git branch -q -D merged", false)]
+    [InlineData("git switch -q -c done && echo x > new && git add new && " + GitAs + "commit -q -m x && " + GitAs + "commit -q --amend -m y && git checkout -q --detach origin/main", true)]
+    [InlineData("git switch -q -c merged && echo x > new && git add new && " + GitAs + "commit -q -m x && git switch -q -c done origin/main && git branch -q -D merged", true)]
     [InlineData("echo x > new && git add new && " + GitAs + "commit -q -m x && git branch done origin/main && " + GitAs + "rebase -q origin/main done", true)]
     [InlineData("git branch done && " + GitAs + "commit-tree -p HEAD -m y HEAD^{tree} > up.log && echo x > new && git add new && " + GitAs + "commit -q -m x && " + GitAs + "rebase -q $(cat up.log) done", true)]
-    [InlineData("git switch -q -c done && echo x > new && git add new && " + GitAs + "commit -q -m x && up=$(" + GitAs + "commit-tree -p HEAD~ -m y HEAD~^{tree}) && " + GitAs + "rebase -q $up", false)]
+    [InlineData("git switch -q -c done && echo x > new && git add new && " + GitAs + "commit -q -m x && up=$(" + GitAs + "commit-tree -p HEAD~ -m y HEAD~^{tree}) && " + GitAs + "rebase -q $up", true)]
     [InlineData("git switch -q -c done && echo x > new && git add new && " + GitAs + "commit -q -m x && GIT_SEQUENCE_EDITOR='sed -i s/^pick/edit/' " + GitAs + "rebase -q -i --no-ff HEAD~", true)]
     [InlineData("git -c protocol.file.allow=always submodule --quiet add \"$(git remote get-url origin)\" sub && " + GitAs + "commit -q -m x && git push -q origin HEAD:refs/heads/done", true)]
     [InlineData("git worktree lock .", true)]
-    [InlineData("echo x > new && git add new && " + GitAs + "commit -q -m x && git switch -q -c merged && git switch -q -c done origin/main && git branch -q -D merged", false)]
+    [InlineData("echo x > new && git add new && " + GitAs + "commit -q -m x && git switch -q -c merged && git switch -q -c done origin/main && git branch -q -D merged", true)]
+    [InlineData("git branch done && git switch -q --detach done && echo x > new && git add new && " + GitAs + "commit -q -m x && " + GitAs + "rebase -q origin/main done", true)]
+    [InlineData("echo x > new && git add new && " + GitAs + "commit -q -m x && git push -q origin HEAD:refs/heads/done && git checkout -q --detach origin/main", false)]
+    [InlineData("git reflog expire --expire=now HEAD", true)]
+    [InlineData("git update-index --assume-unchanged first && echo x > first", true)]
+    [InlineData("git update-index --skip-worktree first && echo x > first", true)]
+    [InlineData("git update-index --skip-worktree first && rm first", true)]
     [InlineData("git worktree add -q --detach ignored.log", true)]
     [InlineData("git update-ref -d refs/worktree/angelia-start", true)]
     [InlineData("git config status.showUntrackedFiles no && echo x > new", true)]
@@ -178,6 +184,75 @@ public sealed class WorktreeTests : IDisposable
 
         Assert.Equal("failed", State(manager, _a2).Status);
         Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(_claude.Claude)!, "work-failed")));
+    }
+
+    [Theory]
+    [InlineData("true", false)]
+    [InlineData("mkdir out && echo x > out/file", true)]
+    [InlineData("git config sparse.expectFilesOutsideOfPatterns true && mkdir out && echo x > out/file", true)]
+    public async Task A_file_that_a_sparse_checkout_leaves_out_does_not_keep_a_worktree_and_an_edit_of_it_does(string work, bool kept)
+    {
+        _claude.CommitToOrigin("in/file", "out/file");
+        StandIn.Git(_claude.Folder, "pull", "--quiet");
+        StandIn.Git(_claude.Folder, "sparse-checkout", "set", "in");
+        _claude.Behave(work + "\n" + StandIn.Ready);
+        var manager = Manager();
+        await manager.StartAsync(Request(_a1), Ct);
+        Assert.Equal(kept, File.Exists(Path.Combine(_claude.Worktree(_a1), "out", "file")));
+
+        await manager.StopAsync(_a1, Ct);
+
+        Assert.Equal(kept, State(manager, _a1).WorktreeKept);
+    }
+
+    [Fact]
+    public async Task A_worktree_stays_when_a_process_that_could_not_be_ended_may_use_it_also_for_the_next_run()
+    {
+        var manager = Manager();
+        await manager.StartAsync(Request(_a1), Ct);
+
+        // What the launcher leaves behind then. A test cannot make a process that it may not end.
+        var left = Path.Combine(_claude.Paths.State, _a1 + ".launch" + Launcher.LeftSuffix);
+        await File.WriteAllTextAsync(left, "", Ct);
+        await manager.StopAsync(_a1, Ct);
+        Assert.Equal("stopped", State(manager, _a1).Status);
+        Assert.True(State(manager, _a1).WorktreeKept);
+
+        var next = Manager();
+        Assert.Equal(_a1, Assert.Single(next.LeftBehind()));
+        await next.StopAsync(_a1, Ct);
+        Assert.True(State(next, _a1).WorktreeKept);
+
+        next.Forget(Assert.Single(next.Sessions));
+        Assert.Empty(Manager().LeftBehind());
+        Assert.False(File.Exists(left));
+        Assert.True(Directory.Exists(_claude.Worktree(_a1)));
+    }
+
+    [Fact]
+    public async Task A_worktree_that_git_cannot_be_asked_about_is_not_deleted_before_git_has_forgotten_it()
+    {
+        var before = _claude.StateOfClone();
+        StandIn.Git(_claude.Folder, "worktree", "add", "--quiet", "--detach", _claude.Worktree(_a1));
+        var removed = _claude.Worktree(_a1) + ".removed";
+        Directory.Move(_claude.Worktree(_a1), removed);
+        var config = Path.Combine(_claude.Folder, ".git", "config");
+        var right = await File.ReadAllTextAsync(config, Ct);
+
+        await File.WriteAllTextAsync(config, "[broken", Ct);
+        await NewWorktrees().CleanUpAsync(Ct);
+        Assert.True(Directory.Exists(removed));
+
+        await File.WriteAllTextAsync(config, right, Ct);
+        await NewWorktrees().CleanUpAsync(Ct);
+        Assert.Equal(before, _claude.StateOfClone());
+
+        // And one that git forgot, whose folder was not deleted to its end.
+        StandIn.Git(_claude.Folder, "worktree", "add", "--quiet", "--detach", _claude.Worktree(_a1));
+        Directory.Move(_claude.Worktree(_a1), removed);
+        StandIn.Git(_claude.Folder, "worktree", "prune");
+        await NewWorktrees().CleanUpAsync(Ct);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_claude.Paths.Worktrees));
     }
 
     [Fact]

@@ -71,7 +71,10 @@ internal static class Command
                 var read = Task.WhenAll(whole, ReadAsync(process.StandardError, error));
                 await process.WaitForExitAsync(ct).ConfigureAwait(false);
                 await Task.WhenAny(read, Task.Delay(Rest, ct)).ConfigureAwait(false);
-                return new CommandResult(process.ExitCode, Text(output), Text(error), whole.IsCompletedSuccessfully && await whole.ConfigureAwait(false));
+
+                // Asked before the output is taken: what comes in between may be missing in it.
+                var isWhole = whole.IsCompletedSuccessfully && await whole.ConfigureAwait(false);
+                return new CommandResult(process.ExitCode, Text(output), Text(error), isWhole);
             }
             finally
             {

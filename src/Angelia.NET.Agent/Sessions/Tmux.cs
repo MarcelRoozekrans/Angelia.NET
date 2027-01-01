@@ -93,6 +93,18 @@ internal sealed class Tmux(AgentPaths paths)
         }
     }
 
+    /// <summary>Whether the launcher of a session could not end every process of it. One may still work in the worktree.</summary>
+    public bool HasLeftProcess(string id) => File.Exists(PathOf(id) + Launcher.LeftSuffix);
+
+    /// <summary>Forgets that, once it does not matter any more.</summary>
+    public void ForgetLeftProcess(string id)
+    {
+        if (HasLeftProcess(id))
+        {
+            File.Delete(PathOf(id) + Launcher.LeftSuffix);
+        }
+    }
+
     /// <summary>Closes the window of a session, when it is still there.</summary>
     public Task CloseAsync(string id, CancellationToken ct) => RunAsync(["kill-session", "-t", "=" + id], ct);
 
