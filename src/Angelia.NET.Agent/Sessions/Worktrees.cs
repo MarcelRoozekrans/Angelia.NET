@@ -483,9 +483,10 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
 
         try
         {
-            // Each line is "<old> <new> <who and when>", a tab and a message, the oldest first.
+            // The link is read, because git can put another file in the place of the log right after the question. Each line
+            // is "<old> <new> <who and when>", a tab and a message, the oldest first.
             if (Native.IsSameFile(files.Log, files.Link)
-                && (await File.ReadAllLinesAsync(files.Log, ct).ConfigureAwait(false)).Select(static l => l.Split(' ', 3)).ToArray() is { Length: > 0 } lines
+                && (await File.ReadAllLinesAsync(files.Link, ct).ConfigureAwait(false)).Select(static l => l.Split(' ', 3)).ToArray() is { Length: > 0 } lines
                 && Array.TrueForAll(lines, static l => l.Length == 3)
                 && string.Equals(lines[0][1], start, StringComparison.Ordinal))
             {
