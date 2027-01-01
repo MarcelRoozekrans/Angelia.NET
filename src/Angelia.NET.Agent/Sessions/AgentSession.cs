@@ -29,6 +29,12 @@ internal sealed class AgentSession(string id)
     /// <summary>The state as it is now.</summary>
     public SessionReport State { get; set; } = new(SessionStatus.Starting);
 
+    /// <summary>
+    /// Whether the agent knows only that it must be stopped, and not that it was starting here. What its state says until
+    /// then is no news for the server.
+    /// </summary>
+    public bool OnlyToStop { get; init; }
+
     /// <summary>The last state that the server took. It knows a new session as starting.</summary>
     public SessionReport Reported { get; set; } = new(SessionStatus.Starting);
 

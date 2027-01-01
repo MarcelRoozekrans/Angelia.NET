@@ -192,7 +192,7 @@ internal sealed class SessionManager(
             return;
         }
 
-        var session = _sessions.GetOrAdd(id, static i => new AgentSession(i));
+        var session = _sessions.GetOrAdd(id, static i => new AgentSession(i) { OnlyToStop = true });
         await session.StartGivenUp.CancelAsync().ConfigureAwait(false);
         await session.Gate.WaitAsync(ct).ConfigureAwait(false);
         try

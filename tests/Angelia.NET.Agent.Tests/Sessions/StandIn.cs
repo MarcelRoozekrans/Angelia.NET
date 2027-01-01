@@ -15,7 +15,7 @@ namespace Angelia.NET.Agent.Tests.Sessions;
 [SupportedOSPlatform("linux")]
 internal sealed class StandIn : IDisposable
 {
-    public static readonly SessionTimings Timings = new(TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(28));
+    public static readonly SessionTimings Timings = new(TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(28));
 
     private readonly string _root = Directory.CreateTempSubdirectory("angelia agent ").FullName;
 

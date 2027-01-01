@@ -104,11 +104,11 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
 
             return await InTurnAsync(
                 common,
+                deadline,
                 async () => await FetchAsync(id, folder, token).ConfigureAwait(false) is { } commit
                     ? await AddAsync(id, key, folder, common, commit, prefix, token).ConfigureAwait(false)
                     : Result<string, string>.Failure(
-                        $"The default branch of the remote 'origin' of the folder '{key}' could not be fetched. The log of the agent on the machine has what git said."),
-                token).ConfigureAwait(false);
+                        $"The default branch of the remote 'origin' of the folder '{key}' could not be fetched. The log of the agent on the machine has what git said.")).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -130,7 +130,7 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
             if (File.Exists(path + HalfMadeSuffix))
             {
                 var clone = await File.ReadAllTextAsync(path + HalfMadeSuffix, deadline.Token).ConfigureAwait(false);
-                if (await InTurnAsync(clone, () => GiveUpAsync(id, clone), deadline.Token).ConfigureAwait(false))
+                if (await InTurnAsync(clone, deadline, () => GiveUpAsync(id, clone)).ConfigureAwait(false))
                 {
                     await DeleteAsync(id).ConfigureAwait(false);
                 }
@@ -143,8 +143,8 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
                 && await CommonFolderAsync(id, path, deadline.Token).ConfigureAwait(false) is { } common
                 && await InTurnAsync(
                     common,
-                    async () => await HoldsNothingAsync(id, path, common, deadline.Token).ConfigureAwait(false) && await GiveUpAsync(id, common).ConfigureAwait(false),
-                    deadline.Token).ConfigureAwait(false))
+                    deadline,
+                    async () => await HoldsNothingAsync(id, path, common, deadline.Token).ConfigureAwait(false) && await GiveUpAsync(id, common).ConfigureAwait(false)).ConfigureAwait(false))
             {
                 await DeleteAsync(id).ConfigureAwait(false);
             }
@@ -378,7 +378,7 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
     private async Task<bool> HoldsNothingAsync(string id, string path, string common, CancellationToken ct) =>
         await AskAsync(id, path, ["rev-parse", "--show-toplevel"], ct).ConfigureAwait(false) is { } top
         && string.Equals(top, Native.RealPath(path), StringComparison.Ordinal)
-        && await AskAsync(id, path, ["status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"], ct).ConfigureAwait(false) is ""
+        && await IsCleanAsync(id, path, ct).ConfigureAwait(false)
         && !await HasAsync(id, path, "modules", ct).ConfigureAwait(false)
         && !await HasAsync(id, path, "rebase-merge", ct).ConfigureAwait(false)
         && !await HasAsync(id, path, "rebase-apply", ct).ConfigureAwait(false)
@@ -387,6 +387,23 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
         && !await HasWorktreeInsideAsync(id, common, ct).ConfigureAwait(false)
         && await CommitsAsync(id, path, ct).ConfigureAwait(false) is { } commits
         && await AskAsync(id, path, ["rev-list", "--max-count=1", .. commits, "--not", "--branches", "--remotes", StartRef], ct).ConfigureAwait(false) is "";
+
+    /// <summary>
+    /// Whether there is no changed and no untracked file. git leaves out a folder that it may not open, such as one that a
+    /// container made, and only warns about it, so a warning is no answer.
+    /// </summary>
+    private async Task<bool> IsCleanAsync(string id, string path, CancellationToken ct)
+    {
+        string[] question = ["status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"];
+        var result = await Git.ExecuteAsync(path, question, ct).ConfigureAwait(false);
+        if (result is { Code: 0, Whole: true, Error: "" })
+        {
+            return result.Output.Length == 0;
+        }
+
+        Failed(id, question, result);
+        return false;
+    }
 
     /// <summary>
     /// The last commit, and every commit that the session left while it was on no branch: those are only in the log that
@@ -433,6 +450,24 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
 
     /// <summary>The path as git writes it. The worktree itself does not have to be there.</summary>
     private string RealPathOf(string id) => Path.Combine(Native.RealPath(paths.Worktrees) ?? paths.Worktrees, id);
+
+    /// <summary>
+    /// Waits until nothing else works on the worktrees of this clone. The time of <paramref name="deadline"/> starts again
+    /// when it is the turn of <paramref name="work"/>, so one that is slow does not fail the next. What holds the turn has a
+    /// deadline of its own, so the wait ends.
+    /// </summary>
+    private async Task<T> InTurnAsync<T>(string common, CancellationTokenSource deadline, Func<Task<T>> work)
+    {
+        deadline.CancelAfter(Timeout.InfiniteTimeSpan);
+        return await InTurnAsync(
+            common,
+            () =>
+            {
+                deadline.CancelAfter(timings.Worktree);
+                return work();
+            },
+            deadline.Token).ConfigureAwait(false);
+    }
 
     /// <summary>Waits until nothing else works on the worktrees of this clone.</summary>
     private async Task<T> InTurnAsync<T>(string common, Func<Task<T>> work, CancellationToken ct)
