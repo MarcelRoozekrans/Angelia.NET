@@ -28,5 +28,9 @@ internal static class Git
 
     /// <summary>The output of a git command in <paramref name="folder"/>, or null when it failed.</summary>
     public static async Task<string?> RunAsync(string folder, IReadOnlyList<string> arguments, CancellationToken ct) =>
-        await Command.RunAsync("git", arguments, folder, Environment, ct).ConfigureAwait(false) is { Code: 0 } result ? result.Output : null;
+        await ExecuteAsync(folder, arguments, ct).ConfigureAwait(false) is { Code: 0 } result ? result.Output : null;
+
+    /// <summary>How a git command in <paramref name="folder"/> ended, or null when there is no git.</summary>
+    public static Task<CommandResult?> ExecuteAsync(string folder, IReadOnlyList<string> arguments, CancellationToken ct) =>
+        Command.RunAsync("git", arguments, folder, Environment, ct);
 }

@@ -15,7 +15,7 @@ namespace Angelia.NET.Agent.Tests.Sessions;
 [SupportedOSPlatform("linux")]
 internal sealed class StandIn : IDisposable
 {
-    public static readonly SessionTimings Timings = new(TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(28));
+    public static readonly SessionTimings Timings = new(TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(28));
 
     private readonly string _root = Directory.CreateTempSubdirectory("angelia agent ").FullName;
 
@@ -127,6 +127,41 @@ internal sealed class StandIn : IDisposable
         Git(Folder, "commit", "--quiet", "--message", name);
     }
 
+    /// <summary>Commits files to the default branch of <see cref="Origin"/>, behind the back of <see cref="Folder"/>. Returns the commit.</summary>
+    public string CommitToOrigin(params string[] names)
+    {
+        var other = Path.Combine(_root, "other " + NewId());
+        Git(_root, "clone", "--quiet", Origin, other);
+        foreach (var name in names)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(other, name))!);
+            File.WriteAllText(Path.Combine(other, name), name);
+        }
+
+        Git(other, "add", "--all");
+        Git(other, "commit", "--quiet", "--message", "from someone else");
+        Git(other, "push", "--quiet", "origin", "HEAD");
+        return Git(other, "rev-parse", "HEAD");
+    }
+
+    /// <summary>Makes a git hook of <see cref="Folder"/>, which its worktrees share.</summary>
+    public void Hook(string name, string script)
+    {
+        var path = Path.Combine(Folder, ".git", "hooks", name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, $"#!/bin/bash\nroot='{_root}'\n{script}\n");
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    /// <summary>Everything about the clone that a session must leave alone: its branch, index, files, refs and worktrees.</summary>
+    public string StateOfClone() => string.Join(
+        '\n',
+        Git(Folder, "symbolic-ref", "HEAD"),
+        Git(Folder, "status", "--porcelain"),
+        Git(Folder, "diff", "HEAD"),
+        Git(Folder, "for-each-ref"),
+        Git(Folder, "worktree", "list", "--porcelain"));
+
     public void Release() => File.WriteAllText(Path.Combine(_root, "released"), "");
 
     public void Trust(params string[] folders)
@@ -139,6 +174,9 @@ internal sealed class StandIn : IDisposable
 
         File.WriteAllText(Paths.ClaudeConfig, new JsonObject { ["projects"] = projects }.ToJsonString());
     }
+
+    /// <summary>Where the worktree of a session is.</summary>
+    public string Worktree(string id) => Path.Combine(Paths.Worktrees, id);
 
     public bool WasStarted(string id) => File.Exists(Path.Combine(_root, id + ".args"));
 

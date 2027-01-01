@@ -9,7 +9,8 @@ namespace Angelia.NET.Agent.Sessions;
 
 /// <summary>
 /// Tells the server about every session whose state differs from what the server was last told. A report that does not
-/// arrive is sent again until it does, so an outage delays a report and never loses it.
+/// arrive is sent again until it does, so an outage delays a report and never loses it. A session that is still starting is
+/// reported from time to time, because the server gives up on one that it hears nothing about.
 /// </summary>
 internal sealed class ReportService(
     IWorkerApi api, AgentSettings settings, SessionManager sessions, SessionTimings timings, TimeProvider time, ILogger<ReportService> logger) : BackgroundService
@@ -17,10 +18,17 @@ internal sealed class ReportService(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var problems = new ProblemLog(logger, "Reporting sessions");
+        var lastAgain = time.GetTimestamp();
         using var timer = new PeriodicTimer(timings.Poll, time);
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
         {
-            foreach (var session in sessions.Sessions.Where(static s => s.State != s.Reported))
+            var again = time.GetElapsedTime(lastAgain) >= timings.Again;
+            if (again)
+            {
+                lastAgain = time.GetTimestamp();
+            }
+
+            foreach (var session in sessions.Sessions.Where(s => s.State != s.Reported || (again && IsStarting(s))))
             {
                 var problem = await ReportAsync(session, stoppingToken).ConfigureAwait(false);
                 problems.Report(problem);
@@ -32,6 +40,9 @@ internal sealed class ReportService(
             }
         }
     }
+
+    private static bool IsStarting(AgentSession session) =>
+        !session.OnlyToStop && string.Equals(session.State.Status, SessionStatus.Starting, StringComparison.Ordinal);
 
     /// <summary>Reports one session, and returns what went wrong, or null.</summary>
     private async Task<string?> ReportAsync(AgentSession session, CancellationToken stoppingToken)

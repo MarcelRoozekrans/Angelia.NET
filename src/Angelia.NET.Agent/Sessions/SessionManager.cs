@@ -11,7 +11,7 @@ namespace Angelia.NET.Agent.Sessions;
 /// the config is the boundary of this machine and not the server.
 /// </summary>
 internal sealed class SessionManager(
-    AgentSettings settings, AgentPaths paths, SessionTimings timings, Tmux tmux, FolderTrust trust, ILogger<SessionManager> logger)
+    AgentSettings settings, AgentPaths paths, SessionTimings timings, Tmux tmux, FolderTrust trust, Worktrees worktrees, ILogger<SessionManager> logger)
 {
     private const int MaxIdLength = 64;
 
@@ -57,7 +57,7 @@ internal sealed class SessionManager(
         await session.Gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (session.Stopping)
+            if (session.Stopping || (session.Pid == 0 && session.StartGivenUp.IsCancellationRequested))
             {
                 // The stop says how it ended.
                 return;
@@ -180,8 +180,8 @@ internal sealed class SessionManager(
     }
 
     /// <summary>
-    /// Stops a session: ends every process of it and closes its window. An id that this machine has no process for is
-    /// simply gone, so it is reported as stopped.
+    /// Stops a session: ends every process of it and closes its window. Its worktree stays. An id that this machine has no
+    /// process for is simply gone, so it is reported as stopped.
     /// </summary>
     public async Task StopAsync(string id, CancellationToken ct)
     {
@@ -191,7 +191,8 @@ internal sealed class SessionManager(
             return;
         }
 
-        var session = _sessions.GetOrAdd(id, static i => new AgentSession(i));
+        var session = _sessions.GetOrAdd(id, static i => new AgentSession(i) { OnlyToStop = true });
+        await session.StartGivenUp.CancelAsync().ConfigureAwait(false);
         await session.Gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -211,7 +212,7 @@ internal sealed class SessionManager(
             if (await SessionProcesses.EndAsync(id, session.Pid, ct).ConfigureAwait(false))
             {
                 await tmux.CloseAsync(id, ct).ConfigureAwait(false);
-                session.State = session.State with { Status = SessionStatus.Stopped };
+                session.State = session.State with { Status = SessionStatus.Stopped, WorktreeKept = worktrees.IsThere(id) };
                 AgentLog.SessionStopped(logger, id);
             }
             else
@@ -276,24 +277,41 @@ internal sealed class SessionManager(
         }
     }
 
-    /// <summary>Makes the window of the session. Returns what went wrong, or null.</summary>
+    /// <summary>Makes the worktree and the window of the session. Returns what went wrong, or null.</summary>
     private async Task<string?> LaunchAsync(AgentSession session, SpawnRequest request, CancellationToken ct)
     {
-        var launch = Prepare(request);
-        if (!launch.IsSuccess)
+        var prepared = Prepare(request);
+        if (!prepared.IsSuccess)
         {
-            return launch.Error;
+            return prepared.Error;
         }
 
         await session.Gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (session.Stopping)
+            using var start = CancellationTokenSource.CreateLinkedTokenSource(ct, session.StartGivenUp.Token);
+            Result<string, string> folder;
+            try
             {
+                start.Token.ThrowIfCancellationRequested();
+                folder = await worktrees.CreateAsync(session.Id, request.Folder, prepared.Value.Folder, start.Token).ConfigureAwait(false);
+
+                // Also one that came just after the worktree was made keeps claude from starting.
+                start.Token.ThrowIfCancellationRequested();
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // A stop came first, and says how it ended.
                 return null;
             }
 
-            var pid = await tmux.StartAsync(session.Id, launch.Value, ct).ConfigureAwait(false);
+            if (!folder.IsSuccess)
+            {
+                return folder.Error;
+            }
+
+            var launch = new LaunchFile(settings.Claude, folder.Value, prepared.Value.Arguments, paths.ClaudeConfigDir, paths.ClaudeFolder);
+            var pid = await tmux.StartAsync(session.Id, launch, ct).ConfigureAwait(false);
             if (!pid.IsSuccess)
             {
                 return "The session could not be started in tmux: " + pid.Error;
@@ -309,29 +327,30 @@ internal sealed class SessionManager(
         }
     }
 
-    private Result<LaunchFile, string> Prepare(SpawnRequest request)
+    /// <summary>The folder in the clone and the arguments of <c>claude</c>, or why the request is refused. It changes nothing yet.</summary>
+    private Result<(string Folder, IReadOnlyList<string> Arguments), string> Prepare(SpawnRequest request)
     {
         if (!settings.Folders.TryGetValue(request.Folder, out var configured))
         {
-            return Result<LaunchFile, string>.Failure($"This machine has no folder '{request.Folder}'.");
+            return Result<(string Folder, IReadOnlyList<string> Arguments), string>.Failure($"This machine has no folder '{request.Folder}'.");
         }
 
         // Claude Code sees the folder without symbolic links, so that is the one that must be trusted.
         if (Native.RealPath(configured) is not { } folder || !Directory.Exists(folder))
         {
-            return Result<LaunchFile, string>.Failure($"The folder '{request.Folder}' does not exist any more.");
+            return Result<(string Folder, IReadOnlyList<string> Arguments), string>.Failure($"The folder '{request.Folder}' does not exist any more.");
         }
 
         if (!trust.IsAccepted(folder))
         {
-            return Result<LaunchFile, string>.Failure(
+            return Result<(string Folder, IReadOnlyList<string> Arguments), string>.Failure(
                 $"The trust of the folder '{request.Folder}' is not accepted on this machine. Start claude in it once and accept the trust dialog.");
         }
 
         var arguments = ClaudeCommand.Arguments(request, settings.PermissionMode);
         return arguments.IsSuccess
-            ? Result<LaunchFile, string>.Success(new LaunchFile(settings.Claude, folder, arguments.Value, paths.ClaudeConfigDir, paths.ClaudeFolder))
-            : Result<LaunchFile, string>.Failure(arguments.Error);
+            ? Result<(string Folder, IReadOnlyList<string> Arguments), string>.Success((folder, arguments.Value))
+            : Result<(string Folder, IReadOnlyList<string> Arguments), string>.Failure(arguments.Error);
     }
 
     /// <summary>
@@ -362,7 +381,8 @@ internal sealed class SessionManager(
 
     private void Fail(AgentSession session, string error)
     {
-        session.State = new SessionReport(SessionStatus.Failed, Error: error.Length > MaxErrorLength ? error[..MaxErrorLength] : error);
+        session.State = new SessionReport(
+            SessionStatus.Failed, Error: error.Length > MaxErrorLength ? error[..MaxErrorLength] : error, WorktreeKept: worktrees.IsThere(session.Id));
         AgentLog.SessionFailed(logger, session.Id, error);
     }
 }

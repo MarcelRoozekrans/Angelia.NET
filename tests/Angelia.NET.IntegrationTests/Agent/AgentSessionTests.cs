@@ -41,6 +41,8 @@ public sealed class AgentSessionTests(AngeliaFactory factory) : IClassFixture<An
 
         Assert.Equal("stopped", stopped.GetProperty("status").GetString());
         Assert.Empty(StandIn.Processes(id));
+        var ended = Assert.Single((await hub.CallJsonAsync("list_sessions", new(StringComparer.Ordinal), _cts.Token)).GetProperty("sessions").EnumerateArray());
+        Assert.True(ended.GetProperty("worktree_kept").GetBoolean());
 
         _claude.Trust();
         var refused = await hub.CallAsync("spawn_session", Arguments(("prompt", "x")), _cts.Token);

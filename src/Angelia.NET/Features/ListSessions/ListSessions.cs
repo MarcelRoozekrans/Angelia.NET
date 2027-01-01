@@ -28,6 +28,7 @@ public readonly record struct ListSessionsQuery(string Owner, string? Machine) :
 /// <param name="ResultPosted">Whether its channel holds a result.</param>
 /// <param name="Link">Its Remote Control link, or null when the machine could not read one.</param>
 /// <param name="Error">Why it failed, or null.</param>
+/// <param name="WorktreeKept">Whether its worktree stayed on the machine when it ended.</param>
 public sealed record Session(
     string Id,
     string Machine,
@@ -38,7 +39,8 @@ public sealed record Session(
     string Channel,
     bool ResultPosted,
     string? Link,
-    string? Error);
+    string? Error,
+    bool WorktreeKept);
 
 public sealed record ListSessionsResult(IReadOnlyList<Session> Sessions);
 
@@ -53,7 +55,7 @@ public sealed partial class ListSessionsHandler(IAsyncDbConnection conn, Session
         return
         [
             .. rows.Select(r => new Session(
-                r.Id, r.Machine, r.Folder, r.Name, r.Status, new DateTimeOffset(r.StartedAt, TimeSpan.Zero), r.Channel, r.ResultPosted, r.Link, r.Error)),
+                r.Id, r.Machine, r.Folder, r.Name, r.Status, new DateTimeOffset(r.StartedAt, TimeSpan.Zero), r.Channel, r.ResultPosted, r.Link, r.Error, r.WorktreeKept)),
         ];
     }
 
@@ -61,7 +63,7 @@ public sealed partial class ListSessionsHandler(IAsyncDbConnection conn, Session
     [Query("""
         SELECT s.id, s.machine, s.folder, s.name, s.status, s.started_at, s.channel,
           EXISTS (SELECT 1 FROM messages m WHERE m.channel = s.channel AND m.body ~* @resultPattern) AS result_posted,
-          s.link, s.error
+          s.link, s.error, s.worktree_kept
         FROM sessions s
         WHERE s.owner_sub = @owner AND (s.machine = @machine OR @machine IS NULL)
         ORDER BY s.started_at DESC, s.id
@@ -70,7 +72,7 @@ public sealed partial class ListSessionsHandler(IAsyncDbConnection conn, Session
     private partial Task<IReadOnlyList<SessionRow>> ListAsync(string owner, string? machine, string resultPattern, int limit, CancellationToken ct);
 
     private sealed record SessionRow(
-        string Id, string Machine, string Folder, string Name, string Status, DateTime StartedAt, string Channel, bool ResultPosted, string? Link, string? Error);
+        string Id, string Machine, string Folder, string Name, string Status, DateTime StartedAt, string Channel, bool ResultPosted, string? Link, string? Error, bool WorktreeKept);
 }
 
 public static class ListSessionsTool
@@ -84,7 +86,8 @@ public static class ListSessionsTool
             Description =
                 "List the sessions you started with spawn_session, newest first, at most 100: id, machine, folder, name, " +
                 "status (starting, running, failed or stopped), start time, channel, whether a result was posted there, the " +
-                "Remote Control link when there is one, and the error of a failed session.",
+                "Remote Control link when there is one, the error of a failed session, and whether the git worktree of a session " +
+                "stayed on the machine when it ended.",
             InputSchema = JsonElement.Parse("""
                 {
                   "type": "object",

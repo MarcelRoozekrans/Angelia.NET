@@ -89,6 +89,7 @@ internal static class AgentProgram
         services.AddSingleton<ClaudeCheck>();
         services.AddSingleton<SessionCheck>();
         services.AddSingleton<CheckAnswers>();
+        services.AddSingleton<Worktrees>();
         services.AddSingleton<SessionManager>();
         services.AddSingleton<SessionWork>();
         services.AddHostedService<WatchService>();

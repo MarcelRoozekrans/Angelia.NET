@@ -49,7 +49,7 @@ A new tool, `check_session`, takes the same input as `spawn_session` and starts 
 
 * The agent starts every session in a git worktree of its own, outside the clone, at the latest commit of the default branch of `origin`. Sessions cannot overwrite each other's files or switch each other's branch, and several can work on one repository at the same time.
 * What is in the clone does not matter: uncommitted changes, another branch, an open session or an old queue file there neither stop a session nor reach it. The check therefore does not look at them. Files that git does not track, such as `.claude/settings.local.json`, are not in the worktree either.
-* When a session has ended, in whatever way, the agent removes its worktree if nothing would be lost: no uncommitted or untracked files, and every commit on a branch. Branches live in the clone and stay. Otherwise the worktree stays, and `list_sessions` says so.
+* A worktree stays after its session, in whatever way that ended. The agent never removes one that a session was started in, because it cannot tell for certain that nothing in it is still needed. `list_sessions` says that it stayed, its folder has the id of the session as its name, and the manual says how to remove it. A worktree that could not be made is cleared away, because no session was ever in it.
 * A worktree keeps work apart. It is no security boundary: the session still runs with all rights of the user.
 
 ### No questions in the session
@@ -66,7 +66,7 @@ A new tool, `check_session`, takes the same input as `spawn_session` and starts 
 
 * The skill with the list, and its use by the hub before each start.
 * `check_session`, and the same check inside `spawn_session`.
-* A git worktree of its own for every session, made and removed by the agent.
+* A git worktree of its own for every session, made by the agent and left in place.
 * Turning off questions for prompt sessions, and removing the waiting message.
 * The milestone mode of `unattended`, and unattended merging in `ci-watch` and `coderabbit-merge`.
 
@@ -76,6 +76,7 @@ A new tool, `check_session`, takes the same input as `spawn_session` and starts 
 * Merging a release pull request, releasing, deploying or force-pushing. `unattended` already leaves those to Marcel.
 * Fixing what the check finds, such as accepting trust or signing in. The check names it, and Marcel does it.
 * The issue runner of harness-lab, which has its own check.
+* Removing worktrees after their session: [#95](https://github.com/MarcelRoozekrans/Angelia.NET/issues/95).
 * Going on in the worktree of an earlier session, and copying untracked files into a new one.
 
 ## Acceptance criteria
@@ -89,7 +90,7 @@ A new tool, `check_session`, takes the same input as `spawn_session` and starts 
 7. An unattended session works through a milestone with one pull request per issue. It merges each one only after a fresh Claude has reviewed the latest commit and CI is green, and a risky one only after CodeRabbit has approved the latest commit as well. It never merges a release pull request.
 8. Every choice the session made on its own is listed in the pull request it belongs to.
 9. Two sessions started in the same folder run at the same time, each in a worktree of its own from the latest default branch. The branch and the files of the clone stay as they were.
-10. After a session has ended, its worktree is gone when nothing would be lost. Otherwise it is still there, and `list_sessions` says so.
+10. After a session has ended, its worktree is still there with everything in it, and `list_sessions` says so.
 
 ## Open questions
 
@@ -102,6 +103,7 @@ Decided by Marcel on 2027-01-01:
 * A fresh Claude reviews every pull request, and only risky ones also wait for CodeRabbit.
 * GitHub milestones are the queue.
 * A folder that is not a git clone fails the check.
+* The agent does not remove worktrees in v0.6. Decided during the build: reviews kept finding rare cases in which removing one lost work.
 
 ## Tasks
 

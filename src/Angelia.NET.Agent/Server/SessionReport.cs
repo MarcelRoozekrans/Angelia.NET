@@ -4,4 +4,5 @@ namespace Angelia.NET.Agent.Server;
 /// <param name="Status">One of the values in <see cref="Sessions.SessionStatus"/>.</param>
 /// <param name="Link">The Remote Control link, when it is known.</param>
 /// <param name="Error">Why the session failed.</param>
-internal sealed record SessionReport(string Status, string? Link = null, string? Error = null);
+/// <param name="WorktreeKept">Whether the worktree of a session was there when the session ended.</param>
+internal sealed record SessionReport(string Status, string? Link = null, string? Error = null, bool WorktreeKept = false);

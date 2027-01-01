@@ -10,7 +10,7 @@ namespace Angelia.NET.Features.ReportSession;
 #pragma warning disable MA0048 // Vertical-slice convention: request, handler, body and endpoint co-located.
 
 /// <summary>Records what the agent on <see cref="Machine"/> says about its session <see cref="Id"/>. The agent sees the process, so its last report counts.</summary>
-public readonly record struct ReportSessionCommand(string Machine, string Id, string Status, string? Link, string? Error)
+public readonly record struct ReportSessionCommand(string Machine, string Id, string Status, string? Link, string? Error, bool WorktreeKept)
     : IRequest<UnitResult<WorkerFailure>>
 {
     public const string LinkOrigin = "https://claude.ai";
@@ -20,7 +20,8 @@ public readonly record struct ReportSessionCommand(string Machine, string Id, st
 /// <param name="Status">Starting, running, failed or stopped.</param>
 /// <param name="Link">The Remote Control link. Without it the link that was reported before stays.</param>
 /// <param name="Error">Why the session failed, for the hub.</param>
-public sealed record SessionReport(string Status, string? Link = null, string? Error = null)
+/// <param name="WorktreeKept">Whether the worktree of a session stayed on the machine when it ended. An older agent makes none and leaves it out.</param>
+public sealed record SessionReport(string Status, string? Link = null, string? Error = null, bool WorktreeKept = false)
 {
     public const int MaxLinkLength = 300;
 
@@ -50,7 +51,7 @@ public sealed partial class ReportSessionHandler(IAsyncDbConnection conn, Sessio
 
         // PostgreSQL cannot store a NUL. The status matters more than the exact text, so that alone is no reason to refuse it.
         var error = cmd.Error?.Replace("\0", "", StringComparison.Ordinal);
-        if (await UpdateAsync(cmd.Id, cmd.Machine, cmd.Status, cmd.Link, error, ct).ConfigureAwait(false) == 0)
+        if (await UpdateAsync(cmd.Id, cmd.Machine, cmd.Status, cmd.Link, error, cmd.WorktreeKept, ct).ConfigureAwait(false) == 0)
         {
             return UnitResult<WorkerFailure>.Failure(new WorkerFailure("This machine has no such session.", StatusCodes.Status404NotFound));
         }
@@ -68,10 +69,10 @@ public sealed partial class ReportSessionHandler(IAsyncDbConnection conn, Sessio
 
     [Command("""
         UPDATE sessions
-        SET status = @status, link = COALESCE(@link, link), error = @error, reported_at = now(), unreported = false
+        SET status = @status, link = COALESCE(@link, link), error = @error, worktree_kept = @worktreeKept, reported_at = now(), unreported = false
         WHERE id = @id AND machine = @machine AND spawn_fetched_at IS NOT NULL
         """)]
-    private partial Task<int> UpdateAsync(string id, string machine, string status, string? link, string? error, CancellationToken ct);
+    private partial Task<int> UpdateAsync(string id, string machine, string status, string? link, string? error, bool worktreeKept, CancellationToken ct);
 }
 
 public static class ReportSessionEndpoint
@@ -89,10 +90,10 @@ public static class ReportSessionEndpoint
     public static void Map(IEndpointRouteBuilder endpoints) =>
         endpoints.MapWorkerPost(
             $"sessions/{{{IdParameter}}}",
-            "Report the status of a session on the machine, its Remote Control link and why it failed. The last report counts.",
+            "Report the status of a session on the machine, its Remote Control link, why it failed and whether its worktree stayed when it ended. The last report counts.",
             WorkerJsonContext.Default.SessionReport,
             Limits,
             static (context, machine, request) => context.RequestServices.GetRequiredService<IMediator>().Send(
-                new ReportSessionCommand(machine, (string)context.Request.RouteValues[IdParameter]!, request.Status, request.Link, request.Error),
+                new ReportSessionCommand(machine, (string)context.Request.RouteValues[IdParameter]!, request.Status, request.Link, request.Error, request.WorktreeKept),
                 context.RequestAborted));
 }

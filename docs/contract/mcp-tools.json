@@ -274,7 +274,7 @@
     },
     {
       "name": "list_sessions",
-      "description": "List the sessions you started with spawn_session, newest first, at most 100: id, machine, folder, name, status (starting, running, failed or stopped), start time, channel, whether a result was posted there, the Remote Control link when there is one, and the error of a failed session.",
+      "description": "List the sessions you started with spawn_session, newest first, at most 100: id, machine, folder, name, status (starting, running, failed or stopped), start time, channel, whether a result was posted there, the Remote Control link when there is one, the error of a failed session, and whether the git worktree of a session stayed on the machine when it ended.",
       "inputSchema": {
         "type": "object",
         "properties": {

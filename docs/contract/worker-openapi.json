@@ -457,7 +457,7 @@
         }
       ],
       "post": {
-        "summary": "Report the status of a session on the machine, its Remote Control link and why it failed. The last report counts.",
+        "summary": "Report the status of a session on the machine, its Remote Control link, why it failed and whether its worktree stayed when it ended. The last report counts.",
         "requestBody": {
           "required": true,
           "content": {
@@ -490,6 +490,10 @@
                     ],
                     "default": null,
                     "maxLength": 1000
+                  },
+                  "worktree_kept": {
+                    "type": "boolean",
+                    "default": false
                   }
                 },
                 "required": [

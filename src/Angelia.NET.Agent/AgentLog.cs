@@ -35,6 +35,15 @@ internal static partial class AgentLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Session {Id} is stopped")]
     public static partial void SessionStopped(ILogger logger, string id);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "The worktree of session {Id} stays: {Path}")]
+    public static partial void WorktreeStays(ILogger logger, string id, string path);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The worktree of session {Id} could not be finished and cannot be cleared away completely: {Path}: {Error}")]
+    public static partial void WorktreeNotCleared(ILogger logger, string id, string path, string error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Session {Id}: git {Command} failed: {Error}")]
+    public static partial void GitFailed(ILogger logger, string id, string command, string error);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "A check was not answered: {Problem}")]
     public static partial void CheckNotAnswered(ILogger logger, string problem);
 

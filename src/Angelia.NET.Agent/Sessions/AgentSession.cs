@@ -20,8 +20,20 @@ internal sealed class AgentSession(string id)
     /// <summary>Set when the session is being ended, so that its end is not taken for a failure.</summary>
     public bool Stopping { get; set; }
 
+    /// <summary>
+    /// Cancelled by a stop that comes before there is a process. Making a worktree holds the <see cref="Gate"/>, and can
+    /// take long, so the stop ends that first. Like the gate it is never disposed; without a timer it has nothing to free.
+    /// </summary>
+    public CancellationTokenSource StartGivenUp { get; } = new();
+
     /// <summary>The state as it is now.</summary>
     public SessionReport State { get; set; } = new(SessionStatus.Starting);
+
+    /// <summary>
+    /// Whether the agent knows only that it must be stopped, and not that it was starting here. What its state says until
+    /// then is no news for the server.
+    /// </summary>
+    public bool OnlyToStop { get; init; }
 
     /// <summary>The last state that the server took. It knows a new session as starting.</summary>
     public SessionReport Reported { get; set; } = new(SessionStatus.Starting);

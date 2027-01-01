@@ -86,6 +86,28 @@ public sealed class ServicesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_session_that_is_still_starting_is_reported_again_until_it_runs()
+    {
+        _claude.Hook("post-checkout", StandIn.UntilReleased);
+        _api.Requests.Enqueue(Spawn(_a1));
+
+        await RunAsync(timings: StandIn.Timings with { Again = TimeSpan.FromMilliseconds(200) }, test: async _ =>
+        {
+            await UntilAsync(() => _api.Reports.Count >= 3);
+            Assert.All(_api.Reports, r => Assert.Equal((_a1, new SessionReport("starting")), r));
+            _claude.Release();
+            await UntilReportedAsync(_a1, "running");
+            var count = _api.Reports.Count;
+
+            // Nothing more about the one that runs, and only its end about one that the agent did not start.
+            _api.Requests.Enqueue(new FetchResponse([], [_a2]));
+            await UntilReportedAsync(_a2, "stopped");
+            await Task.Delay(500, _cts.Token);
+            Assert.Equal(count + 1, _api.Reports.Count);
+        });
+    }
+
+    [Fact]
     public async Task A_session_whose_process_ends_is_reported_as_stopped_without_a_request_and_leaves_nothing_behind()
     {
         _claude.Behave("setsid nohup sleep 601 > /dev/null 2>&1 &\n" + StandIn.Ready.Replace("exec sleep 600", StandIn.UntilReleased, StringComparison.Ordinal));
@@ -99,6 +121,7 @@ public sealed class ServicesTests : IDisposable
         });
 
         Assert.Equal("stopped", _api.Reports.Last().Report.Status);
+        Assert.True(Directory.Exists(_claude.Worktree(_a1)));
         Assert.Empty(StandIn.Processes(_a1));
     }
 
@@ -176,6 +199,7 @@ public sealed class ServicesTests : IDisposable
             resultTimeout: TimeSpan.FromSeconds(60));
 
         Assert.Empty(StandIn.Processes(_a1));
+        Assert.True(Directory.Exists(_claude.Worktree(_a1)));
         Assert.NotEmpty(StandIn.Processes(_a2));
     }
 
@@ -213,13 +237,13 @@ public sealed class ServicesTests : IDisposable
     }
 
     /// <summary>One run of the agent, from its start to its end, with every service it has.</summary>
-    private async Task RunAsync(Func<SessionManager, Task> test, TimeSpan? resultTimeout = null, AgentPaths? paths = null)
+    private async Task RunAsync(Func<SessionManager, Task> test, TimeSpan? resultTimeout = null, AgentPaths? paths = null, SessionTimings? timings = null)
     {
         var settings = _claude.Settings() with { ResultTimeout = resultTimeout ?? TimeSpan.FromHours(24) };
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         AgentProgram.AddAgent(builder.Services, settings, paths ?? _claude.Paths, new HttpClientHandler());
         builder.Services.AddSingleton<IWorkerApi>(_api);
-        builder.Services.AddSingleton(StandIn.Timings);
+        builder.Services.AddSingleton(timings ?? StandIn.Timings);
         using var host = builder.Build();
         await host.StartAsync(_cts.Token);
         await test(host.Services.GetRequiredService<SessionManager>());
