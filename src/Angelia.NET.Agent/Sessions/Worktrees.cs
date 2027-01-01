@@ -326,15 +326,32 @@ internal sealed partial class Worktrees(AgentPaths paths, SessionTimings timings
         using var deadline = new CancellationTokenSource(timings.Worktree);
         try
         {
-            return await EntryAsync(id, common, deadline.Token).ConfigureAwait(false) is { } entry
-                && (entry.Length == 0
-                    || await RunAsync(id, paths.Worktrees, ["--git-dir=" + common, "worktree", "remove", "--force", "--force", RealPathOf(id)], deadline.Token)
-                        .ConfigureAwait(false) is not null);
+            return await ForgetAsync(id, common, deadline.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// git can have found out about the new name, because it writes down the path of a worktree again when it runs in it.
+    /// The folder is still there then, and holds nothing.
+    /// </summary>
+    private async Task<bool> ForgetAsync(string id, string common, CancellationToken ct)
+    {
+        foreach (var name in new[] { id, id + RemovedSuffix })
+        {
+            if (await EntryAsync(name, common, ct).ConfigureAwait(false) is not { } entry
+                || (entry.Length > 0
+                    && await RunAsync(id, paths.Worktrees, ["--git-dir=" + common, "worktree", "remove", "--force", "--force", RealPathOf(name)], ct)
+                        .ConfigureAwait(false) is null))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Deletes the folder of a worktree that was given up. Large ones take a while, so nothing waits for its turn meanwhile.</summary>
@@ -360,15 +377,15 @@ internal sealed partial class Worktrees(AgentPaths paths, SessionTimings timings
     /// shows: without that ref git cannot answer the last question.
     /// </summary>
     private async Task<bool> HoldsNothingAsync(string id, string path, string common, CancellationToken ct) =>
-        await RunAsync(id, path, ["rev-parse", "--show-toplevel"], ct).ConfigureAwait(false) is { } top
+        await AskAsync(id, path, ["rev-parse", "--show-toplevel"], ct).ConfigureAwait(false) is { } top
         && string.Equals(top, Native.RealPath(path), StringComparison.Ordinal)
-        && await RunAsync(id, path, ["status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"], ct).ConfigureAwait(false) is ""
+        && await AskAsync(id, path, ["status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"], ct).ConfigureAwait(false) is ""
         && !await HasSubmodulesAsync(id, path, ct).ConfigureAwait(false)
         && await EntryAsync(id, common, ct).ConfigureAwait(false) is { Length: > 0 } entry
         && !entry.Contains("\nlocked", StringComparison.Ordinal)
         && !await HasWorktreeInsideAsync(id, common, ct).ConfigureAwait(false)
         && await CommitsAsync(id, path, ct).ConfigureAwait(false) is { } commits
-        && await RunAsync(id, path, ["rev-list", "--max-count=1", .. commits, "--not", "--branches", "--remotes", StartRef], ct).ConfigureAwait(false) is "";
+        && await AskAsync(id, path, ["rev-list", "--max-count=1", .. commits, "--not", "--branches", "--remotes", StartRef], ct).ConfigureAwait(false) is "";
 
     /// <summary>
     /// The last commit, and every commit that the session left while it was on no branch: those are only in the log that
@@ -376,18 +393,18 @@ internal sealed partial class Worktrees(AgentPaths paths, SessionTimings timings
     /// does not count. Null when there is no such log.
     /// </summary>
     private async Task<IReadOnlyList<string>?> CommitsAsync(string id, string path, CancellationToken ct) =>
-        await RunAsync(id, path, ["reflog", "show", "--format=%gs", "HEAD"], ct).ConfigureAwait(false) is { } log
+        await AskAsync(id, path, ["reflog", "show", "--format=%H %gs", "HEAD"], ct).ConfigureAwait(false) is { } log
         && await RunAsync(id, path, ["reflog", "exists", "HEAD"], ct).ConfigureAwait(false) is not null
-            ? [.. LeftCommit().Matches(log).Select(static m => m.Groups["commit"].Value).Prepend("HEAD").Distinct(StringComparer.Ordinal)]
+            ? [.. LeftCommit().Matches(log).Where(static m => !m.Groups["next"].ValueSpan.SequenceEqual(m.Groups["commit"].ValueSpan)).Select(static m => m.Groups["commit"].Value).Prepend("HEAD").Distinct(StringComparer.Ordinal)]
             : null;
 
-    /// <summary>What git logs for a checkout: it names the branch that is left, or the commit when there is no branch.</summary>
-    [GeneratedRegex("^checkout: moving from (?<commit>[0-9a-f]{40,64}) to ", RegexOptions.Multiline | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    /// <summary>What git logs for a checkout: it names the branch that is left, or the commit when there is no branch. A new branch at that commit takes it along.</summary>
+    [GeneratedRegex("^(?<next>[0-9a-f]+) checkout: moving from (?<commit>[0-9a-f]{40,64}) to ", RegexOptions.Multiline | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex LeftCommit();
 
     /// <summary>Whether submodules were checked out in the worktree. They can hold commits of their own, and git then refuses to remove it.</summary>
     private async Task<bool> HasSubmodulesAsync(string id, string path, CancellationToken ct) =>
-        await RunAsync(id, path, ["rev-parse", "--path-format=absolute", "--git-path", "modules"], ct).ConfigureAwait(false) is not { } modules
+        await AskAsync(id, path, ["rev-parse", "--path-format=absolute", "--git-path", "modules"], ct).ConfigureAwait(false) is not { } modules
         || Directory.Exists(modules);
 
     /// <summary>Whether the session made a worktree inside its own. In an ignored folder nothing else would show that.</summary>
@@ -402,7 +419,7 @@ internal sealed partial class Worktrees(AgentPaths paths, SessionTimings timings
             : null;
 
     private async Task<string[]?> ListAsync(string id, string common, CancellationToken ct) =>
-        (await RunAsync(id, paths.Worktrees, ["--git-dir=" + common, "worktree", "list", "--porcelain"], ct).ConfigureAwait(false))?.Split("\n\n");
+        (await AskAsync(id, paths.Worktrees, ["--git-dir=" + common, "worktree", "list", "--porcelain"], ct).ConfigureAwait(false))?.Split("\n\n");
 
     /// <summary>The path as git writes it. The worktree itself does not have to be there.</summary>
     private string RealPathOf(string id) => Path.Combine(Native.RealPath(paths.Worktrees) ?? paths.Worktrees, id);
@@ -427,6 +444,16 @@ internal sealed partial class Worktrees(AgentPaths paths, SessionTimings timings
     private Task<string?> CommonFolderAsync(string id, string folder, CancellationToken ct) =>
         RunAsync(id, folder, ["rev-parse", "--path-format=absolute", "--git-common-dir"], ct);
 
+    /// <summary>
+    /// The whole answer of git to a question, or null. Here an empty answer means that nothing would be lost, so one that
+    /// was not read to its end may not count.
+    /// </summary>
+    private async Task<string?> AskAsync(string id, string folder, IReadOnlyList<string> arguments, CancellationToken ct)
+    {
+        var result = await Git.ExecuteAsync(folder, arguments, ct).ConfigureAwait(false);
+        return result is { Code: 0, Whole: true } ? result.Output.TrimEnd('\n') : Failed(id, arguments, result);
+    }
+
     /// <summary>The output of a git command without the line break at its end, or null when it failed, which is logged.</summary>
     private async Task<string?> RunAsync(string id, string folder, IReadOnlyList<string> arguments, CancellationToken ct)
     {
@@ -436,7 +463,17 @@ internal sealed partial class Worktrees(AgentPaths paths, SessionTimings timings
             return result.Output.TrimEnd('\n');
         }
 
+        return Failed(id, arguments, result);
+    }
+
+    private string? Failed(string id, IReadOnlyList<string> arguments, CommandResult? result)
+    {
         var error = result?.Error.Trim().ReplaceLineEndings(" | ") ?? "it cannot be started";
+        if (result is { Code: 0 })
+        {
+            error = "its answer was not complete";
+        }
+
         AgentLog.GitFailed(
             logger,
             id,

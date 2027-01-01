@@ -109,6 +109,7 @@ public sealed class WorktreeTests : IDisposable
     [InlineData("git switch -q -c done && echo x > new && git add new && " + GitAs + "commit -q -m x && " + GitAs + "commit -q --amend -m y && git checkout -q --detach origin/main", false)]
     [InlineData("git switch -q -c merged && echo x > new && git add new && " + GitAs + "commit -q -m x && git switch -q -c done origin/main && git branch -q -D merged", false)]
     [InlineData("git worktree lock .", true)]
+    [InlineData("echo x > new && git add new && " + GitAs + "commit -q -m x && git switch -q -c merged && git switch -q -c done origin/main && git branch -q -D merged", false)]
     [InlineData("git worktree add -q --detach ignored.log", true)]
     [InlineData("git update-ref -d refs/worktree/angelia-start", true)]
     [InlineData("git config status.showUntrackedFiles no && echo x > new", true)]
@@ -256,6 +257,10 @@ public sealed class WorktreeTests : IDisposable
         await File.WriteAllTextAsync(_claude.Worktree(_a2) + ".making", Path.Combine(_claude.Folder, ".git"), Ct);
         Directory.Delete(_claude.Worktree(_a2), recursive: true);
         Directory.Move(_claude.Worktree(removed), _claude.Worktree(removed) + ".removed");
+
+
+        // git writes the path of a worktree down again once that is a day old.
+        File.SetLastWriteTimeUtc(Path.Combine(_claude.Folder, ".git", "worktrees", removed, "gitdir"), DateTime.UtcNow.AddDays(-3));
         var manager = Manager();
         Assert.Equal(string.Join(' ', new[] { _a1, _a2 }.Order(StringComparer.Ordinal)), string.Join(' ', manager.LeftBehind().Order(StringComparer.Ordinal)));
 

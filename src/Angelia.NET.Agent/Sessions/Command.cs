@@ -66,10 +66,11 @@ internal static class Command
                 process.StandardInput.Close();
                 var output = new StringBuilder();
                 var error = new StringBuilder();
-                var read = Task.WhenAll(ReadAsync(process.StandardOutput, output), ReadAsync(process.StandardError, error));
+                var whole = ReadAsync(process.StandardOutput, output);
+                var read = Task.WhenAll(whole, ReadAsync(process.StandardError, error));
                 await process.WaitForExitAsync(ct).ConfigureAwait(false);
                 await Task.WhenAny(read, Task.Delay(Rest, ct)).ConfigureAwait(false);
-                return new CommandResult(process.ExitCode, Text(output), Text(error));
+                return new CommandResult(process.ExitCode, Text(output), Text(error), whole.IsCompletedSuccessfully && await whole.ConfigureAwait(false));
             }
             finally
             {
@@ -89,7 +90,8 @@ internal static class Command
         }
     }
 
-    private static async Task ReadAsync(StreamReader stream, StringBuilder text)
+    /// <summary>Reads to the end, and returns whether it got there.</summary>
+    private static async Task<bool> ReadAsync(StreamReader stream, StringBuilder text)
     {
         try
         {
@@ -101,10 +103,13 @@ internal static class Command
                     text.Append(buffer, 0, count);
                 }
             }
+
+            return true;
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException)
         {
             // The command has ended or was killed, and its streams with it.
+            return false;
         }
     }
 }
