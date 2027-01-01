@@ -264,7 +264,7 @@ internal sealed class SessionManager(
     /// their worktree is still there. A stop settles that. Called after <see cref="TakeOverAsync"/>, which knows the ones
     /// that still run.
     /// </summary>
-    public IReadOnlyList<string> LeftBehind() => [.. worktrees.Unsettled.Where(id => IsId(id) && !_sessions.ContainsKey(id))];
+    public IReadOnlyList<string> LeftBehind() => [.. worktrees.Unsettled().Where(id => IsId(id) && !_sessions.ContainsKey(id))];
 
     /// <summary>Forgets a session that ended and whose end the server knows.</summary>
     public void Forget(AgentSession session)

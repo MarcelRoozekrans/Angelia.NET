@@ -21,16 +21,41 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
     /// <summary>What comes behind the name of a worktree for the file that says that the server knows that it stays.</summary>
     private const string KeptSuffix = ".kept";
 
+    /// <summary>
+    /// What comes behind the name of a worktree for the file that is there while it is made or removed. It says that
+    /// nothing in the worktree is worth keeping, so when the agent ends halfway a next run can finish the removal. It
+    /// holds the git folder of the clone.
+    /// </summary>
+    private const string EmptySuffix = ".empty";
+
     private const int MaxLoggedError = 1000;
 
-    /// <summary>One start at a time per clone: two fetches next to each other can want the same lock of git.</summary>
+    /// <summary>
+    /// One at a time per clone. Two fetches next to each other can want the same lock of git, and making or removing a
+    /// worktree reads what git has of every other one, which may be half written.
+    /// </summary>
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _clones = new(StringComparer.Ordinal);
 
-    /// <summary>The sessions whose worktree is there and that the server was not told about yet.</summary>
-    public IReadOnlyList<string> Unsettled =>
-        Directory.Exists(paths.Worktrees)
-            ? [.. Directory.EnumerateDirectories(paths.Worktrees).Select(static d => Path.GetFileName(d)).Where(id => !File.Exists(PathOf(id) + KeptSuffix))]
-            : [];
+    /// <summary>The sessions whose worktree is there, or is half made or half removed, and that the server was not told about yet.</summary>
+    public IReadOnlyList<string> Unsettled()
+    {
+        if (!Directory.Exists(paths.Worktrees))
+        {
+            return [];
+        }
+
+        // The user removed these worktrees.
+        foreach (var kept in Ids(Directory.EnumerateFiles(paths.Worktrees, "*" + KeptSuffix)).Where(id => !Directory.Exists(PathOf(id))).ToArray())
+        {
+            ForgetKept(kept);
+        }
+
+        return
+        [
+            .. Ids(Directory.EnumerateDirectories(paths.Worktrees)).Where(id => !File.Exists(PathOf(id) + KeptSuffix))
+                .Union(Ids(Directory.EnumerateFiles(paths.Worktrees, "*" + EmptySuffix)), StringComparer.Ordinal),
+        ];
+    }
 
     /// <summary>
     /// Makes the worktree of a session at the latest commit of the default branch of <c>origin</c>. Returns the folder in
@@ -51,7 +76,7 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
                 return Result<string, string>.Failure($"The folder '{key}' is not in a git clone, so the session cannot get a worktree of its own.");
             }
 
-            var gate = _clones.GetOrAdd(common, static _ => new SemaphoreSlim(1, 1));
+            var gate = GateOf(common);
             await gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
@@ -76,28 +101,24 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
 
     /// <summary>
     /// Removes the worktree of a session that has ended, unless something would be lost: a changed or an untracked file,
-    /// or a last commit that is not on a branch. True when it stays, also when git cannot tell.
+    /// or a commit that is not on a branch. True when it stays, also when git cannot tell.
     /// </summary>
     public async Task<bool> SettleAsync(string id, CancellationToken ct)
     {
         var path = PathOf(id);
-        if (!Directory.Exists(path))
-        {
-            ForgetKept(id);
-            return false;
-        }
-
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(timings.Worktree);
         try
         {
-            // Not forced, so git looks once more and refuses what would lose something.
-            if (await HoldsNothingAsync(id, path, deadline.Token).ConfigureAwait(false)
-                && await CommonFolderAsync(id, path, deadline.Token).ConfigureAwait(false) is { } common
-                && await RunAsync(id, paths.Worktrees, ["--git-dir=" + common, "worktree", "remove", path], deadline.Token).ConfigureAwait(false) is not null)
+            if (File.Exists(path + EmptySuffix))
             {
-                ForgetKept(id);
-                return false;
+                await DiscardAsync(id, await File.ReadAllTextAsync(path + EmptySuffix, deadline.Token).ConfigureAwait(false)).ConfigureAwait(false);
+            }
+            else if (Directory.Exists(path)
+                && await CommonFolderAsync(id, path, deadline.Token).ConfigureAwait(false) is { } common
+                && await HoldsNothingAsync(id, path, common, deadline.Token).ConfigureAwait(false))
+            {
+                await RemoveAsync(id, common, path, deadline.Token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -105,7 +126,13 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
             // It took too long, so what is left stays.
         }
 
-        return Keep(id);
+        if (Keep(id))
+        {
+            return true;
+        }
+
+        ForgetKept(id);
+        return false;
     }
 
     /// <summary>Leaves the worktree of a session as it is, and says in the log where it is. False when there is none.</summary>
@@ -124,9 +151,17 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
     /// <summary>Remembers that the server knows that this worktree stays, so that a next run of the agent leaves it alone.</summary>
     public void MarkKept(string id)
     {
-        if (Directory.Exists(PathOf(id)))
+        try
         {
-            File.WriteAllText(PathOf(id) + KeptSuffix, "");
+            if (Directory.Exists(PathOf(id)))
+            {
+                File.WriteAllText(PathOf(id) + KeptSuffix, "");
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Then the next run tells the server once more.
+            AgentLog.WorktreeNotMarked(logger, id, e.Message);
         }
     }
 
@@ -184,6 +219,7 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
         }
 
         Directory.CreateDirectory(paths.Worktrees, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        await File.WriteAllTextAsync(path + EmptySuffix, common, ct).ConfigureAwait(false);
         string? error = "git could not make a worktree of the folder '" + key + "'. The log of the agent on the machine has what it said.";
         try
         {
@@ -200,6 +236,7 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
                 return Result<string, string>.Failure(error);
             }
 
+            File.Delete(path + EmptySuffix);
             error = null;
             return Result<string, string>.Success(start);
         }
@@ -207,18 +244,49 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
         {
             if (error is not null)
             {
-                await DiscardAsync(id, common, path).ConfigureAwait(false);
+                await DiscardAsync(id, common).ConfigureAwait(false);
             }
         }
     }
 
     /// <summary>
-    /// Takes away what there is of a worktree that could not be made. No session was ever in it, so there is no work to
-    /// lose, and this is the only place that forces a removal. It also runs when the start was cancelled.
+    /// Removes a worktree that holds nothing. Not forced, so git looks once more. Once this has begun it does not end with
+    /// the agent, and the file with <see cref="EmptySuffix"/> lets a next run finish it if it must.
     /// </summary>
-    private async Task DiscardAsync(string id, string common, string path)
+    private async Task RemoveAsync(string id, string common, string path, CancellationToken ct)
     {
-        using var deadline = new CancellationTokenSource(timings.Command);
+        var gate = GateOf(common);
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await File.WriteAllTextAsync(path + EmptySuffix, common, ct).ConfigureAwait(false);
+            using var deadline = new CancellationTokenSource(timings.Worktree);
+            try
+            {
+                await RunAsync(id, paths.Worktrees, ["--git-dir=" + common, "worktree", "remove", path], deadline.Token).ConfigureAwait(false);
+
+                // Also when git refused: then it saw something that is worth keeping after all.
+                File.Delete(path + EmptySuffix);
+            }
+            catch (OperationCanceledException)
+            {
+                // It is half removed, and the next run goes on with it.
+            }
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Takes away what there is of a worktree that was half made or half removed. Nothing in it is worth keeping, so this
+    /// is the only place that forces a removal. It also runs when the start was cancelled.
+    /// </summary>
+    private async Task DiscardAsync(string id, string common)
+    {
+        var path = PathOf(id);
+        using var deadline = new CancellationTokenSource(timings.Worktree);
         try
         {
             if (Directory.Exists(path))
@@ -226,8 +294,13 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
                 Directory.Delete(path, recursive: true);
             }
 
-            // Twice, because git locks a worktree while it makes it. The files may be gone already.
-            await RunAsync(id, paths.Worktrees, ["--git-dir=" + common, "worktree", "remove", "--force", "--force", path], deadline.Token).ConfigureAwait(false);
+            // Twice, because git locks a worktree while it makes it. It may not know this one at all, or not any more.
+            if (Directory.Exists(common))
+            {
+                await RunAsync(id, paths.Worktrees, ["--git-dir=" + common, "worktree", "remove", "--force", "--force", path], deadline.Token).ConfigureAwait(false);
+            }
+
+            File.Delete(path + EmptySuffix);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException)
         {
@@ -235,13 +308,53 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
         }
     }
 
-    /// <summary>Whether everything in the worktree is committed, and its last commit is on a branch or is the one it started at.</summary>
-    private async Task<bool> HoldsNothingAsync(string id, string path, CancellationToken ct) =>
+    /// <summary>
+    /// Whether nothing would be lost with the worktree. It must be one that the agent made, which the ref of its start
+    /// shows: without that ref git cannot answer the last question.
+    /// </summary>
+    private async Task<bool> HoldsNothingAsync(string id, string path, string common, CancellationToken ct) =>
         await RunAsync(id, path, ["rev-parse", "--show-toplevel"], ct).ConfigureAwait(false) is { } top
         && string.Equals(top, Native.RealPath(path), StringComparison.Ordinal)
         && await RunAsync(id, path, ["status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"], ct).ConfigureAwait(false) is ""
-        && await RunAsync(id, path, ["for-each-ref", "--count=1", "--contains=HEAD", "--format=%(refname)", "refs/heads", "refs/remotes", StartRef], ct)
-            .ConfigureAwait(false) is { Length: > 0 };
+        && !await HasSubmodulesAsync(id, path, ct).ConfigureAwait(false)
+        && !await HasWorktreeInsideAsync(id, path, common, ct).ConfigureAwait(false)
+        && await CommitsAsync(id, path, ct).ConfigureAwait(false) is { } commits
+        && await RunAsync(id, path, ["rev-list", "--max-count=1", .. commits, "--not", "--branches", "--remotes", StartRef], ct).ConfigureAwait(false) is "";
+
+    /// <summary>
+    /// The last commit, and every commit that was left for another one or a branch: one that was made on no branch is
+    /// then only in the log that goes with the worktree. A commit that was replaced, by an amend, a rebase or a reset, was
+    /// given up on purpose and does not count. Null when there is no such log.
+    /// </summary>
+    private async Task<IReadOnlyList<string>?> CommitsAsync(string id, string path, CancellationToken ct)
+    {
+        if (await RunAsync(id, path, ["reflog", "show", "--format=%H %gs", "HEAD"], ct).ConfigureAwait(false) is not { Length: > 0 } log)
+        {
+            return null;
+        }
+
+        // The newest first, each with the commit it led to. The one it came from is that of the line below it.
+        var lines = log.Split('\n').Select(static l => l.Split(' ', 2)).ToArray();
+        return
+        [
+            .. lines.Zip(lines.Skip(1)).Where(static l => l.First[^1].StartsWith("checkout:", StringComparison.Ordinal)).Select(static l => l.Second[0])
+                .Prepend("HEAD").Distinct(StringComparer.Ordinal),
+        ];
+    }
+
+    /// <summary>Whether submodules were checked out in the worktree. They can hold commits of their own, and git then refuses to remove it.</summary>
+    private async Task<bool> HasSubmodulesAsync(string id, string path, CancellationToken ct) =>
+        await RunAsync(id, path, ["rev-parse", "--path-format=absolute", "--git-path", "modules"], ct).ConfigureAwait(false) is not { } modules
+        || Directory.Exists(modules);
+
+    /// <summary>Whether the session made a worktree inside its own. In an ignored folder git would remove that with everything in it.</summary>
+    private async Task<bool> HasWorktreeInsideAsync(string id, string path, string common, CancellationToken ct) =>
+        await RunAsync(id, paths.Worktrees, ["--git-dir=" + common, "worktree", "list", "--porcelain"], ct).ConfigureAwait(false) is not { } list
+        || list.Split('\n').Any(l => l.StartsWith("worktree " + Native.RealPath(path) + "/", StringComparison.Ordinal));
+
+    private SemaphoreSlim GateOf(string common) => _clones.GetOrAdd(common, static _ => new SemaphoreSlim(1, 1));
+
+    private static IEnumerable<string> Ids(IEnumerable<string> files) => files.Select(static f => Path.GetFileNameWithoutExtension(f));
 
     private Task<string?> CommonFolderAsync(string id, string folder, CancellationToken ct) =>
         RunAsync(id, folder, ["rev-parse", "--path-format=absolute", "--git-common-dir"], ct);

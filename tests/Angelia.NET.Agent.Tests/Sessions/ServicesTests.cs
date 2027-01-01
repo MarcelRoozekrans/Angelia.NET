@@ -77,6 +77,7 @@ public sealed class ServicesTests : IDisposable
         });
 
         Assert.Equal("stopped", _api.Reports.Last().Report.Status);
+        Assert.False(Directory.Exists(_claude.Worktree(_a1)));
         Assert.Empty(StandIn.Processes(_a1));
     }
 
@@ -195,6 +196,7 @@ public sealed class ServicesTests : IDisposable
             resultTimeout: TimeSpan.FromSeconds(60));
 
         Assert.Empty(StandIn.Processes(_a1));
+        Assert.False(Directory.Exists(_claude.Worktree(_a1)));
         Assert.NotEmpty(StandIn.Processes(_a2));
     }
 

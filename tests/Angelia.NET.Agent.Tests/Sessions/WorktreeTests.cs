@@ -105,6 +105,10 @@ public sealed class WorktreeTests : IDisposable
     [InlineData("echo x > new && git add new && " + GitAs + "commit -q -m x", true)]
     [InlineData("git switch -q -c done && echo x > new", true)]
     [InlineData("rm .git", true)]
+    [InlineData("echo x > new && git add new && " + GitAs + "commit -q -m x && git switch -q -c done origin/main", true)]
+    [InlineData("git switch -q -c done && echo x > new && git add new && " + GitAs + "commit -q -m x && " + GitAs + "commit -q --amend -m y && git checkout -q --detach origin/main", false)]
+    [InlineData("git worktree add -q --detach ignored.log", true)]
+    [InlineData("git update-ref -d refs/worktree/angelia-start", true)]
     [InlineData("git config status.showUntrackedFiles no && echo x > new", true)]
     public async Task A_worktree_stays_only_when_something_in_it_would_be_lost(string work, bool kept)
     {
@@ -218,6 +222,71 @@ public sealed class WorktreeTests : IDisposable
 
         Assert.Equal("failed", State(manager, _a1).Status);
         Assert.True(File.Exists(Path.Combine(other, "mine")));
+    }
+
+    [Fact]
+    public async Task A_worktree_of_the_user_in_the_folder_of_the_agent_stays()
+    {
+        StandIn.Git(_claude.Folder, "worktree", "add", "--quiet", "-b", "mine", _claude.Worktree(_a1));
+        var manager = Manager();
+
+        await manager.StartAsync(Request(_a1), Ct);
+        await manager.StopAsync(_a1, Ct);
+
+        Assert.Equal("failed", State(manager, _a1).Status);
+        Assert.True(File.Exists(Path.Combine(_claude.Worktree(_a1), "first")));
+    }
+
+    [Fact]
+    public async Task A_removal_that_was_cut_off_is_finished_by_the_next_run()
+    {
+        var before = _claude.StateOfClone();
+        foreach (var id in new[] { _a1, _a2 })
+        {
+            StandIn.Git(_claude.Folder, "worktree", "add", "--quiet", "--detach", _claude.Worktree(id));
+            await File.WriteAllTextAsync(_claude.Worktree(id) + ".empty", Path.Combine(_claude.Folder, ".git"), Ct);
+        }
+
+        // One without some of its files, and one of which only git still knows.
+        File.Delete(Path.Combine(_claude.Worktree(_a1), "first"));
+        File.Delete(Path.Combine(_claude.Worktree(_a1), ".git"));
+        Directory.Delete(_claude.Worktree(_a2), recursive: true);
+        var manager = Manager();
+        Assert.Equal(2, manager.LeftBehind().Count);
+
+        foreach (var id in manager.LeftBehind())
+        {
+            await manager.StopAsync(id, Ct);
+            Assert.False(State(manager, id).WorktreeKept);
+        }
+
+        Assert.Equal(before, _claude.StateOfClone());
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_claude.Paths.Worktrees));
+    }
+
+    [Fact]
+    public async Task What_was_written_down_about_a_worktree_goes_with_it_and_may_fail()
+    {
+        _claude.Behave("echo x > new\n" + StandIn.Ready);
+        var manager = Manager();
+        await manager.StartAsync(Request(_a1), Ct);
+        await manager.StopAsync(_a1, Ct);
+        var session = Assert.Single(manager.Sessions);
+        var kept = _claude.Worktree(_a1) + ".kept";
+
+        // Something is in the way, so it cannot be written.
+        Directory.CreateDirectory(kept);
+        manager.Forget(session);
+        Assert.Contains(_log.Lines, static l => l.Contains("cannot be written down", StringComparison.Ordinal));
+        Directory.Delete(kept);
+
+        manager.Forget(session);
+        Assert.True(File.Exists(kept));
+        Assert.Empty(manager.LeftBehind());
+
+        StandIn.Git(_claude.Folder, "worktree", "remove", "--force", _claude.Worktree(_a1));
+        Assert.Empty(manager.LeftBehind());
+        Assert.False(File.Exists(kept));
     }
 
     private static string[] Files(string folder) =>
