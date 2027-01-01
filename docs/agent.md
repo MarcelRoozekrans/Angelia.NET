@@ -181,7 +181,7 @@ Every session works in a git worktree of its own, `~/.local/state/angelia-agent/
 
 The worktree stays after the session, and the agent never removes it. `list_sessions` says so, and the log of the agent has the path. To remove one:
 
-1. Look at what is in it, with `git status`, `git fetch origin` and `git log HEAD --not --branches --remotes` in the folder. The last shows the commits that are on no branch. Without the fetch it also shows commits of `origin` that your clone does not have yet. Those are lost with the worktree, so give them a branch with `git branch <name>` when you want to keep them. `git reflog` shows older ones, for example from before an amend.
+1. Look at what is in it, with `git status`, `git fetch origin` and `git log HEAD --not --branches --remotes` in the folder. Without the fetch, the last one also shows commits of `origin` that your clone does not have yet. With it, it shows only the commits that are on no branch. Those are lost with the worktree, so give them a branch with `git branch <name>` when you want to keep them. `git reflog` shows older ones, for example from before an amend.
 2. Run `git worktree remove --force <folder>` in the clone. `--force` also removes changes and untracked files.
 
 `git worktree list` in the clone shows all of them.
