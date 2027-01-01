@@ -44,17 +44,25 @@
                       "type": "object",
                       "properties": {
                         "name": {
-                          "type": "string"
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
                         },
                         "outcome": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "failed",
+                            "not_checked"
+                          ]
                         },
                         "advice": {
                           "type": [
                             "string",
                             "null"
                           ],
-                          "default": null
+                          "default": null,
+                          "maxLength": 2000
                         }
                       },
                       "required": [

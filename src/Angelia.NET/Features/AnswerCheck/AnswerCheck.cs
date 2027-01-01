@@ -41,7 +41,21 @@ public static class AnswerCheckEndpoint
 {
     private const string IdParameter = "id";
 
-    private static readonly string Limits = $$"""{ "points": { "minItems": 1, "maxItems": {{CheckReport.MaxPoints}} } }""";
+    private static readonly string Limits = $$"""
+        {
+          "points": {
+            "minItems": 1,
+            "maxItems": {{CheckReport.MaxPoints}},
+            "items": {
+              "properties": {
+                "name": { "minLength": 1, "maxLength": {{CheckPoint.MaxNameLength}} },
+                "outcome": { "enum": ["{{CheckPoint.Ok}}", "{{CheckPoint.Failed}}", "{{CheckPoint.NotChecked}}"] },
+                "advice": { "maxLength": {{CheckPoint.MaxAdviceLength}} }
+              }
+            }
+          }
+        }
+        """;
 
     public static void Map(IEndpointRouteBuilder endpoints) =>
         endpoints.MapWorkerPost(

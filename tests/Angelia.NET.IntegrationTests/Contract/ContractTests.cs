@@ -160,18 +160,39 @@ public sealed class ContractTests(AngeliaFactory factory) : IClassFixture<Angeli
         return Indent(parsed.RootElement);
     }
 
+    /// <summary>Adds keywords to properties that the type has, also to those of what a list holds.</summary>
+    private static void AddToProperties(JsonNode? properties, JsonObject limits)
+    {
+        foreach (var (property, keywords) in limits)
+        {
+            Add(properties?[property]?.AsObject() ?? throw new InvalidOperationException($"The request has no '{property}'."), keywords!.AsObject());
+        }
+    }
+
+    private static void Add(JsonObject schema, JsonObject keywords)
+    {
+        foreach (var (keyword, value) in keywords)
+        {
+            switch (keyword)
+            {
+                case "items":
+                    Add(schema[keyword]!.AsObject(), value!.AsObject());
+                    break;
+                case "properties":
+                    AddToProperties(schema[keyword], value!.AsObject());
+                    break;
+                default:
+                    schema[keyword] = value!.DeepClone();
+                    break;
+            }
+        }
+    }
+
     /// <summary>The JSON of <paramref name="type"/>, with the <see cref="WorkerOperation.Limits"/> added to its properties.</summary>
     private static JsonObject Content(JsonTypeInfo type, string limits = "{}")
     {
         var schema = type.GetJsonSchemaAsNode(new JsonSchemaExporterOptions { TreatNullObliviousAsNonNullable = true });
-        foreach (var (property, keywords) in JsonNode.Parse(limits)!.AsObject())
-        {
-            var target = schema["properties"]![property] ?? throw new InvalidOperationException($"The request has no '{property}'.");
-            foreach (var (keyword, value) in keywords!.AsObject())
-            {
-                target[keyword] = value!.DeepClone();
-            }
-        }
+        AddToProperties(schema["properties"], JsonNode.Parse(limits)!.AsObject());
 
         return new() { ["application/json"] = new JsonObject { ["schema"] = schema } };
     }
