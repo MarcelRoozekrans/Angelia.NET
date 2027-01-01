@@ -35,11 +35,14 @@ internal static partial class AgentLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Session {Id} is stopped")]
     public static partial void SessionStopped(ILogger logger, string id);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The worktree of session {Id} stays, because it has changes, a commit that is on no branch, submodules or a worktree inside it, or because that is not certain: {Path}")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The worktree of session {Id} stays, because it has changes, a commit that is on no branch, submodules, a worktree inside it or a lock, or because that is not certain: {Path}")]
     public static partial void WorktreeKept(ILogger logger, string id, string path);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "It cannot be written down that the worktree of session {Id} stays: {Error}")]
     public static partial void WorktreeNotMarked(ILogger logger, string id, string error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The worktree of session {Id} holds nothing and cannot be removed completely: {Error}")]
+    public static partial void WorktreeNotRemoved(ILogger logger, string id, string error);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Session {Id}: git {Command} failed: {Error}")]
     public static partial void GitFailed(ILogger logger, string id, string command, string error);

@@ -107,6 +107,8 @@ public sealed class WorktreeTests : IDisposable
     [InlineData("rm .git", true)]
     [InlineData("echo x > new && git add new && " + GitAs + "commit -q -m x && git switch -q -c done origin/main", true)]
     [InlineData("git switch -q -c done && echo x > new && git add new && " + GitAs + "commit -q -m x && " + GitAs + "commit -q --amend -m y && git checkout -q --detach origin/main", false)]
+    [InlineData("git switch -q -c merged && echo x > new && git add new && " + GitAs + "commit -q -m x && git switch -q -c done origin/main && git branch -q -D merged", false)]
+    [InlineData("git worktree lock .", true)]
     [InlineData("git worktree add -q --detach ignored.log", true)]
     [InlineData("git update-ref -d refs/worktree/angelia-start", true)]
     [InlineData("git config status.showUntrackedFiles no && echo x > new", true)]
@@ -238,22 +240,26 @@ public sealed class WorktreeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_removal_that_was_cut_off_is_finished_by_the_next_run()
+    public async Task What_was_cut_off_is_finished_by_the_next_run()
     {
         var before = _claude.StateOfClone();
-        foreach (var id in new[] { _a1, _a2 })
+        var removed = StandIn.NewId();
+        foreach (var id in new[] { _a1, _a2, removed })
         {
             StandIn.Git(_claude.Folder, "worktree", "add", "--quiet", "--detach", _claude.Worktree(id));
-            await File.WriteAllTextAsync(_claude.Worktree(id) + ".empty", Path.Combine(_claude.Folder, ".git"), Ct);
         }
 
-        // One without some of its files, and one of which only git still knows.
-        File.Delete(Path.Combine(_claude.Worktree(_a1), "first"));
+        // Two that were being made, one of which only git still knows, and one that was being removed.
+        await File.WriteAllTextAsync(_claude.Worktree(_a1) + ".making", Path.Combine(_claude.Folder, ".git"), Ct);
         File.Delete(Path.Combine(_claude.Worktree(_a1), ".git"));
+        StandIn.Git(_claude.Folder, "worktree", "lock", _claude.Worktree(_a2));
+        await File.WriteAllTextAsync(_claude.Worktree(_a2) + ".making", Path.Combine(_claude.Folder, ".git"), Ct);
         Directory.Delete(_claude.Worktree(_a2), recursive: true);
+        Directory.Move(_claude.Worktree(removed), _claude.Worktree(removed) + ".removed");
         var manager = Manager();
-        Assert.Equal(2, manager.LeftBehind().Count);
+        Assert.Equal(string.Join(' ', new[] { _a1, _a2 }.Order(StringComparer.Ordinal)), string.Join(' ', manager.LeftBehind().Order(StringComparer.Ordinal)));
 
+        await NewWorktrees().CleanUpAsync(Ct);
         foreach (var id in manager.LeftBehind())
         {
             await manager.StopAsync(id, Ct);
@@ -261,6 +267,28 @@ public sealed class WorktreeTests : IDisposable
         }
 
         Assert.Equal(before, _claude.StateOfClone());
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_claude.Paths.Worktrees));
+    }
+
+    [Fact]
+    public async Task A_worktree_that_cannot_be_deleted_is_out_of_the_way_and_is_tried_again()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_claude.Folder, ".git", "info", "exclude"), "*.log\n", Ct);
+        _claude.Behave("mkdir x.log && touch x.log/file && chmod 500 x.log\n" + StandIn.Ready);
+        var before = _claude.StateOfClone();
+        var manager = Manager();
+        await manager.StartAsync(Request(_a1), Ct);
+
+        await manager.StopAsync(_a1, Ct);
+
+        var rest = Path.Combine(_claude.Worktree(_a1) + ".removed", "x.log");
+        Assert.Equal(new SessionReport("stopped", "https://claude.ai/code/session_test"), State(manager, _a1));
+        Assert.Equal(before, _claude.StateOfClone());
+        Assert.True(Directory.Exists(rest));
+        Assert.Empty(manager.LeftBehind());
+
+        File.SetUnixFileMode(rest, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        await NewWorktrees().CleanUpAsync(Ct);
         Assert.Empty(Directory.EnumerateFileSystemEntries(_claude.Paths.Worktrees));
     }
 
@@ -297,6 +325,8 @@ public sealed class WorktreeTests : IDisposable
     private static SessionReport State(SessionManager manager, string id) =>
         Assert.Single(manager.Sessions, s => string.Equals(s.Id, id, StringComparison.Ordinal)).State;
 
+    private Worktrees NewWorktrees(SessionTimings? timings = null) => new(_claude.Paths, timings ?? StandIn.Timings, _logging.CreateLogger<Worktrees>());
+
     private SessionManager Manager(string? folder = null, SessionTimings? timings = null)
     {
         var settings = _claude.Settings(maxSessions: 5);
@@ -306,7 +336,7 @@ public sealed class WorktreeTests : IDisposable
             timings ?? StandIn.Timings,
             new Tmux(_claude.Paths),
             new FolderTrust(_claude.Paths),
-            new Worktrees(_claude.Paths, timings ?? StandIn.Timings, _logging.CreateLogger<Worktrees>()),
+            NewWorktrees(timings),
             NullLogger<SessionManager>.Instance);
     }
 }

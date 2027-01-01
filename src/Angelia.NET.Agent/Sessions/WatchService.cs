@@ -6,7 +6,7 @@ namespace Angelia.NET.Agent.Sessions;
 /// Takes over the sessions that ran before the agent started, and then keeps the state of every session right. It is
 /// the first service, so what the server says about a session is only heard once the agent knows its own.
 /// </summary>
-internal sealed class WatchService(SessionManager sessions, SessionWork work, SessionTimings timings, TimeProvider time) : BackgroundService
+internal sealed class WatchService(SessionManager sessions, Worktrees worktrees, SessionWork work, SessionTimings timings, TimeProvider time) : BackgroundService
 {
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -20,6 +20,7 @@ internal sealed class WatchService(SessionManager sessions, SessionWork work, Se
             work.Run(id, ct => sessions.StopAsync(id, ct));
         }
 
+        work.Run("", worktrees.CleanUpAsync);
         await base.StartAsync(cancellationToken).ConfigureAwait(false);
     }
 
