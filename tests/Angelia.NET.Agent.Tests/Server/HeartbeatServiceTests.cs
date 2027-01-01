@@ -73,7 +73,7 @@ public sealed class HeartbeatServiceTests
             "machine-one",
             new WorkerKey(Key),
             "/usr/bin/true",
-            "plan",
+            "auto",
             2,
             new Dictionary<string, string>(StringComparer.Ordinal) { ["docs"] = "/srv/docs", ["app"] = "/srv/app" },
             TimeSpan.FromHours(24),

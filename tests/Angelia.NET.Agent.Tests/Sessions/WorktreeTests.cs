@@ -182,31 +182,22 @@ public sealed class WorktreeTests : IDisposable
     }
 
     [Theory]
-    [InlineData("remote", "could not be fetched")]
     [InlineData("hook", "git could not make a worktree")]
     [InlineData("folder", "is not on the default branch")]
-    [InlineData("plain", "is not in a git clone")]
     [InlineData("slow", "took too long")]
     public async Task A_worktree_that_cannot_be_made_fails_the_start_and_leaves_nothing_behind(string cause, string reason)
     {
         var folder = _claude.Folder;
         switch (cause)
         {
-            case "remote":
-                Directory.Delete(_claude.Origin, recursive: true);
-                break;
             case "hook":
                 _claude.Hook("post-checkout", "exit 1");
                 break;
             case "slow":
                 _claude.Hook("post-checkout", "exec sleep 600");
                 break;
-            case "folder":
-                folder = Directory.CreateDirectory(Path.Combine(folder, "only-here")).FullName;
-                break;
             default:
-                folder = _claude.Plain;
-                _claude.Trust(folder);
+                folder = Directory.CreateDirectory(Path.Combine(folder, "only-here")).FullName;
                 break;
         }
 
@@ -222,6 +213,20 @@ public sealed class WorktreeTests : IDisposable
         Assert.False(state.WorktreeKept);
         Assert.False(_claude.WasStarted(_a1));
         Assert.Equal(before, _claude.StateOfClone());
+        Assert.False(Directory.Exists(_claude.Worktree(_a1)));
+    }
+
+    [Theory]
+    [InlineData(true, "could not be fetched")]
+    [InlineData(false, "is not in a git clone")]
+    public async Task A_remote_or_a_clone_that_went_away_after_the_check_is_the_reason(bool clone, string reason)
+    {
+        Directory.Delete(_claude.Origin, recursive: true);
+
+        var made = await NewWorktrees().CreateAsync(_a1, "app", clone ? _claude.Folder : _claude.Plain, Ct);
+
+        Assert.Contains(reason, made.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain("/", made.Error, StringComparison.Ordinal);
         Assert.False(Directory.Exists(_claude.Worktree(_a1)));
     }
 
@@ -296,16 +301,19 @@ public sealed class WorktreeTests : IDisposable
     private static SessionReport State(SessionManager manager, string id) =>
         Assert.Single(manager.Sessions, s => string.Equals(s.Id, id, StringComparison.Ordinal)).State;
 
+    private Worktrees NewWorktrees(SessionTimings? timings = null) => new(_claude.Paths, timings ?? StandIn.Timings, _logging.CreateLogger<Worktrees>());
+
     private SessionManager Manager(string? folder = null, SessionTimings? timings = null)
     {
         var settings = _claude.Settings(maxSessions: 5);
+        settings = folder is null ? settings : settings with { Folders = new Dictionary<string, string>(StringComparer.Ordinal) { ["app"] = folder } };
         return new(
-            folder is null ? settings : settings with { Folders = new Dictionary<string, string>(StringComparer.Ordinal) { ["app"] = folder } },
+            settings,
             _claude.Paths,
             timings ?? StandIn.Timings,
             new Tmux(_claude.Paths),
-            new FolderTrust(_claude.Paths),
-            new Worktrees(_claude.Paths, timings ?? StandIn.Timings, _logging.CreateLogger<Worktrees>()),
+            _claude.Check(settings, timings),
+            NewWorktrees(timings),
             NullLogger<SessionManager>.Instance);
     }
 }

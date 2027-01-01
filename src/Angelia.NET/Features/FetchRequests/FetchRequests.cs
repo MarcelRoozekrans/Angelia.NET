@@ -26,8 +26,11 @@ public sealed record FetchRequest(int TimeoutSeconds)
 /// <param name="Check">The checks to do. An older agent does not read them.</param>
 public sealed record FetchResult(IReadOnlyList<SpawnOrder> Spawn, IReadOnlyList<string> Stop, IReadOnlyList<CheckOrder> Check);
 
-/// <summary>A session to start. Exactly one of <paramref name="Goal"/> and <paramref name="Prompt"/> is set; both are text of the hub.</summary>
-public sealed record SpawnOrder(string Id, string Folder, string Name, string? Goal, string? Prompt, string Channel);
+/// <summary>
+/// A session to start. Exactly one of <paramref name="Goal"/> and <paramref name="Prompt"/> is set; both are text of the hub.
+/// <paramref name="Tools"/> are names to check before the start. An older agent does not read them.
+/// </summary>
+public sealed record SpawnOrder(string Id, string Folder, string Name, string? Goal, string? Prompt, string Channel, IReadOnlyList<string> Tools);
 
 [Scoped]
 public sealed partial class FetchRequestsHandler(IAsyncDbConnection conn, WorkerSignals signals, Checks checks)
@@ -63,7 +66,7 @@ public sealed partial class FetchRequestsHandler(IAsyncDbConnection conn, Worker
                 await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
 
                 // Last, because checks are in memory and would not come back when the transaction fails.
-                return new FetchResult(spawn, [.. stop.Select(s => s.Id)], checks.Take(machine));
+                return new FetchResult([.. spawn.Select(ToOrder)], [.. stop.Select(s => s.Id)], checks.Take(machine));
             }
         }
         finally
@@ -71,6 +74,9 @@ public sealed partial class FetchRequestsHandler(IAsyncDbConnection conn, Worker
             await conn.CloseAsync().ConfigureAwait(false);
         }
     }
+
+    private static SpawnOrder ToOrder(SpawnRow row) =>
+        new(row.Id, row.Folder, row.Name, row.Goal, row.Prompt, row.Channel, row.Tools.Split('\n', StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>Something when there is a request. What it is does not matter: it is taken later.</summary>
     private async ValueTask<IReadOnlyList<SessionId>> OpenAsync(string machine, CancellationToken ct) =>
@@ -91,9 +97,9 @@ public sealed partial class FetchRequestsHandler(IAsyncDbConnection conn, Worker
         UPDATE sessions
         SET spawn_fetched_at = now()
         WHERE machine = @machine AND status = 'starting' AND spawn_fetched_at IS NULL AND started_at > now() - make_interval(secs => @fetchable)
-        RETURNING id, folder, name, goal, prompt, channel
+        RETURNING id, folder, name, goal, prompt, channel, tools
         """)]
-    private partial Task<IReadOnlyList<SpawnOrder>> TakeSpawnsAsync(string machine, int fetchable, IAsyncDbTransaction transaction, CancellationToken ct);
+    private partial Task<IReadOnlyList<SpawnRow>> TakeSpawnsAsync(string machine, int fetchable, IAsyncDbTransaction transaction, CancellationToken ct);
 
     [Query("""
         UPDATE sessions
@@ -104,6 +110,8 @@ public sealed partial class FetchRequestsHandler(IAsyncDbConnection conn, Worker
     private partial Task<IReadOnlyList<SessionId>> TakeStopsAsync(string machine, IAsyncDbTransaction transaction, CancellationToken ct);
 
     private sealed record SessionId(string Id);
+
+    private sealed record SpawnRow(string Id, string Folder, string Name, string? Goal, string? Prompt, string Channel, string Tools);
 }
 
 public static class FetchRequestsEndpoint

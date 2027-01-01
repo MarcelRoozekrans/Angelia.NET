@@ -110,7 +110,7 @@ To upgrade, repeat step 3 and run `systemctl --user restart angelia-agent`. Sess
 | `worker_key_file` | one of these | A file with the worker key. A relative path starts at the folder of the config. |
 | `worker_key` | one of these | The key itself. Prefer the file, so that the config holds no secret. The environment variable `ANGELIA_WORKER_KEY` works too and goes before both. |
 | `claude` | yes | The full path of the `claude` command. Use the path that `command -v claude` prints and not the versioned file it links to, so that updates of Claude Code are picked up. |
-| `permission_mode` | yes | The permission mode of every session: `acceptEdits`, `auto`, `bypassPermissions`, `dontAsk`, `manual` or `plan`. See [The permission mode](#the-permission-mode). |
+| `permission_mode` | yes | The permission mode of every session: `auto`, `dontAsk` or `bypassPermissions`. The config also takes `acceptEdits`, `manual` and `plan`, but these ask, so no session starts with them. See [The permission mode](#the-permission-mode). |
 | `max_sessions` | yes | How many sessions may run at the same time, from 1 to 100. A request above it is refused, not queued. |
 | `folders` | yes | The folders a session may start in, at most 100: a short key, which is all that a hub sees, and the full path. |
 | `result_timeout_hours` | no | How long a session stays open after it posted its last result, when the hub does not stop it. 24 by default; a fraction such as `0.5` works. |
@@ -123,9 +123,8 @@ Two agents for one account share their files. Run one agent per account.
 A session that a hub starts has nobody in front of it. A goal keeps the session working, but it approves nothing: when Claude Code asks for permission, the session waits until you answer it through Remote Control. So the mode decides what happens unattended:
 
 * `auto` lets Claude Code decide for itself which actions are safe, and does not stop to ask. It suits goals.
-* `acceptEdits` accepts changes to files and asks for most commands, so a session often waits for you.
 * `dontAsk` never asks: it refuses everything that your allow rules do not name. It is the strictest mode that still works unattended, when those rules cover the work.
-* `plan` and `manual` do not get through a task without you.
+* `acceptEdits`, `plan` and `manual` ask, so the agent refuses to start a session with them.
 * `bypassPermissions` runs everything without a check. Use it only on a machine or in a container that you can afford to lose. Claude Code asks once to accept this mode, so start it by hand first.
 
 A hub cannot choose or change the mode. Your own allow and deny rules in `~/.claude/settings.json` and in the project apply as well.
@@ -192,8 +191,8 @@ The worktree stays after the session, and the agent never removes it. `list_sess
 |---|---|
 | `the server does not know this worker key` | The hash on the server is not that of this key. Hash it without a line break, and restart the server. |
 | `the worker key is for a machine with another name` | `machine` in the config is not the name in the server's entry. |
-| `spawn_session` says that the trust of a folder is not accepted | Run `claude` in that folder once and accept the dialog. |
-| `spawn_session` says that the session did not get past its start dialogs | Run `claude` in that folder and answer what it asks, such as a new MCP server or signing in. |
+| `spawn_session` says that the machine is not ready | It names every point that failed, with what to do about it. Nothing was started. Solve them all on the machine and start again. |
+| `spawn_session` says that the session did not get past its start dialogs | Run `claude` in that folder, with the latest default branch of `origin` in it, and answer what it asks, such as a new MCP server. |
 | A session runs, but no result comes | Open it through Remote Control. It may wait for a permission, the post may have been refused because the tool is not in your allow rules, or Angelia is not connected in Claude Code there. |
 | The tools for machines are refused in your chat | The client id of its connector is not in `Angelia__Spawn__AllowedClients`. |
 

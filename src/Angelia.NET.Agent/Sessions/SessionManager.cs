@@ -11,12 +11,12 @@ namespace Angelia.NET.Agent.Sessions;
 /// the config is the boundary of this machine and not the server.
 /// </summary>
 internal sealed class SessionManager(
-    AgentSettings settings, AgentPaths paths, SessionTimings timings, Tmux tmux, FolderTrust trust, Worktrees worktrees, ILogger<SessionManager> logger)
+    AgentSettings settings, AgentPaths paths, SessionTimings timings, Tmux tmux, SessionCheck check, Worktrees worktrees, ILogger<SessionManager> logger)
 {
     private const int MaxIdLength = 64;
 
-    /// <summary>What the server takes.</summary>
-    private const int MaxErrorLength = 1000;
+    /// <summary>What the server takes. Every point of the check can fail at once, and then it all fits.</summary>
+    private const int MaxErrorLength = 10_000;
 
     private readonly ConcurrentDictionary<string, AgentSession> _sessions = new(StringComparer.Ordinal);
     private readonly Lock _adding = new();
@@ -277,7 +277,7 @@ internal sealed class SessionManager(
         }
     }
 
-    /// <summary>Makes the worktree and the window of the session. Returns what went wrong, or null.</summary>
+    /// <summary>Checks the machine, and makes the worktree and the window of the session. Returns what went wrong, or null.</summary>
     private async Task<string?> LaunchAsync(AgentSession session, SpawnRequest request, CancellationToken ct)
     {
         var prepared = Prepare(request);
@@ -294,6 +294,14 @@ internal sealed class SessionManager(
             try
             {
                 start.Token.ThrowIfCancellationRequested();
+
+                // First, so a machine that is not ready gets no worktree. It also says whether the trust is accepted, without
+                // which making one may not run the hooks of the clone.
+                if (Problems(await check.RunAsync(request.Folder, request.Tools ?? [], start.Token).ConfigureAwait(false)) is { } problems)
+                {
+                    return problems;
+                }
+
                 folder = await worktrees.CreateAsync(session.Id, request.Folder, prepared.Value.Folder, start.Token).ConfigureAwait(false);
 
                 // Also one that came just after the worktree was made keeps claude from starting.
@@ -330,27 +338,23 @@ internal sealed class SessionManager(
     /// <summary>The folder in the clone and the arguments of <c>claude</c>, or why the request is refused. It changes nothing yet.</summary>
     private Result<(string Folder, IReadOnlyList<string> Arguments), string> Prepare(SpawnRequest request)
     {
-        if (!settings.Folders.TryGetValue(request.Folder, out var configured))
+        var folder = SessionFolder.Find(settings, request.Folder);
+        if (!folder.IsSuccess)
         {
-            return Result<(string Folder, IReadOnlyList<string> Arguments), string>.Failure($"This machine has no folder '{request.Folder}'.");
-        }
-
-        // Claude Code sees the folder without symbolic links, so that is the one that must be trusted.
-        if (Native.RealPath(configured) is not { } folder || !Directory.Exists(folder))
-        {
-            return Result<(string Folder, IReadOnlyList<string> Arguments), string>.Failure($"The folder '{request.Folder}' does not exist any more.");
-        }
-
-        if (!trust.IsAccepted(folder))
-        {
-            return Result<(string Folder, IReadOnlyList<string> Arguments), string>.Failure(
-                $"The trust of the folder '{request.Folder}' is not accepted on this machine. Start claude in it once and accept the trust dialog.");
+            return Result<(string Folder, IReadOnlyList<string> Arguments), string>.Failure(folder.Error);
         }
 
         var arguments = ClaudeCommand.Arguments(request, settings.PermissionMode);
         return arguments.IsSuccess
-            ? Result<(string Folder, IReadOnlyList<string> Arguments), string>.Success((folder, arguments.Value))
+            ? Result<(string Folder, IReadOnlyList<string> Arguments), string>.Success((folder.Value, arguments.Value))
             : Result<(string Folder, IReadOnlyList<string> Arguments), string>.Failure(arguments.Error);
+    }
+
+    /// <summary>Every point that failed, each on a line with what to do about it, or null when none did.</summary>
+    private static string? Problems(IReadOnlyList<CheckPoint> points)
+    {
+        var failed = points.Where(static p => string.Equals(p.Outcome, CheckOutcome.Failed, StringComparison.Ordinal)).Select(static p => $"\n- {p.Name}: {p.Advice}").ToArray();
+        return failed.Length == 0 ? null : "This machine is not ready for it. What to do about each point:" + string.Concat(failed);
     }
 
     /// <summary>
@@ -376,7 +380,7 @@ internal sealed class SessionManager(
             await Task.Delay(timings.Poll, ct).ConfigureAwait(false);
         }
 
-        return "The session did not get past its start dialogs. Start claude in the folder once and answer them.";
+        return "The session did not get past its start dialogs. Start claude in the folder once, with the latest default branch of origin in it, and answer them.";
     }
 
     private void Fail(AgentSession session, string error)

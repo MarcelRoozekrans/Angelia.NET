@@ -41,7 +41,7 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
     {
         await _agent.StartAsync(Ct);
 
-        var spawned = await _hub.CallJsonAsync("spawn_session", Spawn(("name", "fix it"), ("goal", "--the build\nis 'green'; $(id)")), Ct);
+        var spawned = await _hub.CallJsonAsync("spawn_session", Spawn(("name", "fix it"), ("goal", "--the build\nis 'green'; $(id)"), ("tools", Tools("github", "my 'mailbox'"))), Ct);
 
         var id = spawned.GetProperty("id").GetString()!;
         var channel = spawned.GetProperty("channel").GetString()!;
@@ -54,6 +54,7 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
         Assert.Equal("--the build\nis 'green'; $(id)", order.GetProperty("goal").GetString());
         Assert.Equal(JsonValueKind.Null, order.GetProperty("prompt").ValueKind);
         Assert.Equal(channel, order.GetProperty("channel").GetString());
+        Assert.Equal(["github", "my 'mailbox'"], order.GetProperty("tools").EnumerateArray().Select(static t => t.GetString()), StringComparer.Ordinal);
 
         var session = Assert.Single(await SessionsAsync());
         Assert.Equal(id, session.GetProperty("id").GetString());
@@ -618,7 +619,9 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
     private async Task AssertHandedOutOnceAsync()
     {
         var next = await _agent.FetchAsync(0, Ct);
-        Assert.Equal("new", Assert.Single(next.GetProperty("spawn").EnumerateArray()).GetProperty("id").GetString());
+        var spawn = Assert.Single(next.GetProperty("spawn").EnumerateArray());
+        Assert.Equal("new", spawn.GetProperty("id").GetString());
+        Assert.Empty(spawn.GetProperty("tools").EnumerateArray());
         Assert.Equal("ending", Assert.Single(next.GetProperty("stop").EnumerateArray()).GetString());
 
         var last = await _agent.FetchAsync(0, Ct);
