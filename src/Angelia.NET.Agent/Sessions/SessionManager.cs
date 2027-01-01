@@ -11,7 +11,7 @@ namespace Angelia.NET.Agent.Sessions;
 /// the config is the boundary of this machine and not the server.
 /// </summary>
 internal sealed class SessionManager(
-    AgentSettings settings, AgentPaths paths, SessionTimings timings, Tmux tmux, FolderTrust trust, ClaudeSessionFile files, ILogger<SessionManager> logger)
+    AgentSettings settings, AgentPaths paths, SessionTimings timings, Tmux tmux, FolderTrust trust, ILogger<SessionManager> logger)
 {
     private const int MaxIdLength = 64;
 
@@ -65,7 +65,7 @@ internal sealed class SessionManager(
 
             if (error is null)
             {
-                session.State = new SessionReport(SessionStatus.Running, files.Link(tmux.ClaudePid(session.Id)));
+                session.State = new SessionReport(SessionStatus.Running, ClaudeSessionFile.Link(tmux.Claude(session.Id)));
                 AgentLog.SessionStarted(logger, session.Id);
                 return;
             }
@@ -105,9 +105,9 @@ internal sealed class SessionManager(
                 continue;
             }
 
-            if (files.Exists(tmux.ClaudePid(id)))
+            if (ClaudeSessionFile.Exists(tmux.Claude(id)))
             {
-                session.State = new SessionReport(SessionStatus.Running, files.Link(tmux.ClaudePid(id)));
+                session.State = new SessionReport(SessionStatus.Running, ClaudeSessionFile.Link(tmux.Claude(id)));
             }
             else
             {
@@ -144,7 +144,7 @@ internal sealed class SessionManager(
             }
 
             // The link comes a little after the start, and a file that cannot be read for once does not take it away.
-            if (files.Link(tmux.ClaudePid(session.Id)) is { } link)
+            if (ClaudeSessionFile.Link(tmux.Claude(session.Id)) is { } link)
             {
                 session.State = session.State with { Link = link };
             }
@@ -160,17 +160,18 @@ internal sealed class SessionManager(
     /// <summary>
     /// Which of the sessions that the server takes for running must be stopped: the ones that are gone from this machine,
     /// for example after a reboot, and the ones whose result was posted longer ago than the time-out.
+    /// One that is being stopped is left to that, because a stop can take longer than the time between two heartbeats.
     /// </summary>
     public IEnumerable<string> ToStop(IReadOnlyList<RunningSession> running)
     {
         foreach (var session in running)
         {
-            if (!_sessions.ContainsKey(session.Id))
+            if (!_sessions.TryGetValue(session.Id, out var known))
             {
                 AgentLog.SessionGone(logger, session.Id);
                 yield return session.Id;
             }
-            else if (session.ResultAgeSeconds is { } age && age >= settings.ResultTimeout.TotalSeconds)
+            else if (!known.Stopping && session.ResultAgeSeconds is { } age && age >= settings.ResultTimeout.TotalSeconds)
             {
                 AgentLog.SessionTimedOut(logger, session.Id);
                 yield return session.Id;
@@ -329,7 +330,7 @@ internal sealed class SessionManager(
 
         var arguments = ClaudeCommand.Arguments(request, settings.PermissionMode);
         return arguments.IsSuccess
-            ? Result<LaunchFile, string>.Success(new LaunchFile(settings.Claude, folder, arguments.Value, paths.ClaudeConfigDir))
+            ? Result<LaunchFile, string>.Success(new LaunchFile(settings.Claude, folder, arguments.Value, paths.ClaudeConfigDir, paths.ClaudeFolder))
             : Result<LaunchFile, string>.Failure(arguments.Error);
     }
 
@@ -348,7 +349,7 @@ internal sealed class SessionManager(
                     : "The session ended while it started. Check on the machine that claude is installed and signed in.";
             }
 
-            if (files.Exists(tmux.ClaudePid(session.Id)))
+            if (ClaudeSessionFile.Exists(tmux.Claude(session.Id)))
             {
                 return null;
             }

@@ -1,4 +1,5 @@
 using System.Net;
+using Angelia.NET.Agent.Configuration;
 using Angelia.NET.Agent.Server;
 using Angelia.NET.Agent.Sessions;
 using Microsoft.Extensions.DependencyInjection;
@@ -65,12 +66,13 @@ public sealed class ServicesTests : IDisposable
     [Fact]
     public async Task A_session_whose_process_ends_is_reported_as_stopped_without_a_request_and_leaves_nothing_behind()
     {
-        _claude.Behave("setsid nohup sleep 601 > /dev/null 2>&1 &\n" + StandIn.Ready.Replace("sleep 600", "sleep 1", StringComparison.Ordinal));
+        _claude.Behave("setsid nohup sleep 601 > /dev/null 2>&1 &\n" + StandIn.Ready.Replace("exec sleep 600", StandIn.UntilReleased, StringComparison.Ordinal));
         _api.Requests.Enqueue(Spawn(_a1));
 
         await RunAsync(async manager =>
         {
             await UntilReportedAsync(_a1, "running");
+            _claude.Release();
             await UntilAsync(() => manager.Sessions.Count == 0);
         });
 
@@ -98,7 +100,9 @@ public sealed class ServicesTests : IDisposable
         _api.Reports.Clear();
         _api.Running = [new RunningSession(_a1, null), new RunningSession(_a2, null)];
 
-        await RunAsync(async manager =>
+        // This run has another folder of Claude Code, which a session that was there already does not use.
+        var paths = _claude.Paths with { ClaudeFolder = "/nowhere" };
+        await RunAsync(paths: paths, test: async manager =>
         {
             await UntilReportedAsync(_a1, "running");
             await UntilReportedAsync(_a2, "stopped");
@@ -117,11 +121,12 @@ public sealed class ServicesTests : IDisposable
     [Fact]
     public async Task A_session_that_was_starting_when_the_agent_ended_is_followed_to_its_start()
     {
-        _claude.Behave("sleep 3; " + StandIn.Ready);
+        _claude.Behave(StandIn.UntilReleased + StandIn.Ready);
         _api.Requests.Enqueue(Spawn(_a1));
         await RunAsync(_ => UntilAsync(() => _claude.WasStarted(_a1)));
         Assert.Empty(_api.Reports);
 
+        _claude.Release();
         await RunAsync(_ => UntilReportedAsync(_a1, "running"));
 
         Assert.Equal("running", Assert.Single(_api.Reports).Report.Status);
@@ -140,8 +145,11 @@ public sealed class ServicesTests : IDisposable
                 await UntilReportedAsync(_a2, "running");
                 _api.Running = [new RunningSession(_a1, 60), new RunningSession(_a2, 59)];
                 await UntilReportedAsync(_a1, "stopped");
-                await Task.Delay(TimeSpan.FromSeconds(1.5), _cts.Token);
-                Assert.Equal("running", Assert.Single(manager.Sessions).State.Status);
+                var heartbeats = _api.Heartbeats;
+                await UntilAsync(() => _api.Heartbeats >= heartbeats + 2);
+                var other = Assert.Single(manager.Sessions, s => string.Equals(s.Id, _a2, StringComparison.Ordinal));
+                Assert.False(other.Stopping);
+                Assert.Equal("running", other.State.Status);
             },
             resultTimeout: TimeSpan.FromSeconds(60));
 
@@ -152,10 +160,15 @@ public sealed class ServicesTests : IDisposable
     [Fact]
     public async Task A_link_that_comes_later_is_reported_and_a_session_without_one_runs_all_the_same()
     {
-        _claude.Behave("""echo '{}' > "$files/sessions/$$.json"; sleep 1; echo '{"bridgeSessionId":"session_late"}' > "$files/sessions/$$.json"; exec sleep 600""");
+        _claude.Behave("""echo '{}' > "$files/sessions/$$.json"; until [ -e "$root/released" ]; do sleep 0.05; done; echo '{"bridgeSessionId":"session_late"}' > "$files/sessions/$$.json"; exec sleep 600""");
         _api.Requests.Enqueue(Spawn(_a1));
 
-        await RunAsync(_ => UntilAsync(() => _api.Reports.Count == 2));
+        await RunAsync(async _ =>
+        {
+            await UntilReportedAsync(_a1, "running");
+            _claude.Release();
+            await UntilAsync(() => _api.Reports.Count == 2);
+        });
 
         Assert.Equal([new SessionReport("running"), new SessionReport("running", "https://claude.ai/code/session_late")], _api.Reports.Select(r => r.Report));
     }
@@ -178,11 +191,11 @@ public sealed class ServicesTests : IDisposable
     }
 
     /// <summary>One run of the agent, from its start to its end, with every service it has.</summary>
-    private async Task RunAsync(Func<SessionManager, Task> test, TimeSpan? resultTimeout = null)
+    private async Task RunAsync(Func<SessionManager, Task> test, TimeSpan? resultTimeout = null, AgentPaths? paths = null)
     {
         var settings = _claude.Settings() with { ResultTimeout = resultTimeout ?? TimeSpan.FromHours(24) };
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
-        AgentProgram.AddAgent(builder.Services, settings, _claude.Paths, new HttpClientHandler());
+        AgentProgram.AddAgent(builder.Services, settings, paths ?? _claude.Paths, new HttpClientHandler());
         builder.Services.AddSingleton<IWorkerApi>(_api);
         builder.Services.AddSingleton(StandIn.Timings);
         using var host = builder.Build();

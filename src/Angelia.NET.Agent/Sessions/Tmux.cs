@@ -80,16 +80,16 @@ internal sealed class Tmux(AgentPaths paths)
         return error;
     }
 
-    /// <summary>The process id of <c>claude</c>, or 0 while the launcher has not started it.</summary>
-    public int ClaudePid(string id)
+    /// <summary>The <c>claude</c> of a session, or null while the launcher has not started it.</summary>
+    public ClaudeProcess? Claude(string id)
     {
         try
         {
-            return int.TryParse(File.ReadAllText(PathOf(id) + Launcher.PidSuffix), NumberStyles.None, CultureInfo.InvariantCulture, out var pid) ? pid : 0;
+            return JsonSerializer.Deserialize(File.ReadAllBytes(PathOf(id) + Launcher.ProcessSuffix), LaunchFileJsonContext.Default.ClaudeProcess);
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
-            return 0;
+            return null;
         }
     }
 

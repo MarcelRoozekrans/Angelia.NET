@@ -273,6 +273,23 @@ public sealed class SessionManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_time_out_does_not_ask_for_a_stop_that_is_going_on()
+    {
+        _claude.Behave("trap '' TERM\n" + StandIn.Ready);
+        var manager = Manager();
+        await manager.StartAsync(Request(_a1, goal: "x"), Ct);
+        RunningSession[] running = [new(_a1, (long)TimeSpan.FromHours(24).TotalSeconds)];
+        Assert.Equal(_a1, Assert.Single(manager.ToStop(running)));
+
+        var stop = manager.StopAsync(_a1, Ct);
+
+        Assert.False(stop.IsCompleted);
+        Assert.Empty(manager.ToStop(running));
+        await stop;
+        Assert.Equal("stopped", State(manager, _a1).Status);
+    }
+
+    [Fact]
     public async Task A_stop_while_the_start_is_being_written_down_wins()
     {
         // Reading the session file holds the start up, until something is written in it.
@@ -359,6 +376,5 @@ public sealed class SessionManagerTests : IDisposable
         timings ?? StandIn.Timings,
         new Tmux(_claude.Paths),
         new FolderTrust(_claude.Paths),
-        new ClaudeSessionFile(_claude.Paths),
         NullLogger<SessionManager>.Instance);
 }

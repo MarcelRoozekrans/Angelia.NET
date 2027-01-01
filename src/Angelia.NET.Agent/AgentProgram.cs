@@ -74,7 +74,6 @@ internal static class AgentProgram
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<Tmux>();
         services.AddSingleton<FolderTrust>();
-        services.AddSingleton<ClaudeSessionFile>();
         services.AddSingleton<SessionManager>();
         services.AddSingleton<SessionWork>();
         services.AddHostedService<WatchService>();

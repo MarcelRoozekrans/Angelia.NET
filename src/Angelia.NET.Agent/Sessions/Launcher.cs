@@ -1,5 +1,4 @@
 using System.Collections;
-using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Angelia.NET.Agent.Configuration;
@@ -18,8 +17,8 @@ internal static class Launcher
     /// <summary>What comes behind the path of the launch file for the file that says why <c>claude</c> could not be started.</summary>
     public const string ErrorSuffix = ".error";
 
-    /// <summary>What comes behind the path of the launch file for the file with the process id of <c>claude</c>.</summary>
-    public const string PidSuffix = ".pid";
+    /// <summary>What comes behind the path of the launch file for the file with the <see cref="ClaudeProcess"/>.</summary>
+    public const string ProcessSuffix = ".process";
 
     private static readonly TimeSpan Grace = TimeSpan.FromSeconds(5);
 
@@ -69,7 +68,9 @@ internal static class Launcher
 
         using var hangUp = PosixSignalRegistration.Create(PosixSignal.SIGHUP, End);
         using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, End);
-        File.WriteAllText(path + PidSuffix, claude.ToString(CultureInfo.InvariantCulture));
+        // Moved into place, so the agent never reads half of it.
+        File.WriteAllBytes(path + ProcessSuffix + ".new", JsonSerializer.SerializeToUtf8Bytes(new ClaudeProcess(claude, launch.ClaudeFolder), LaunchFileJsonContext.Default.ClaudeProcess));
+        File.Move(path + ProcessSuffix + ".new", path + ProcessSuffix, overwrite: true);
 
         // Everything that ends below this process is cleaned up here, as init would do it.
         while (Native.WaitForChild(block: true) is var child && child != claude && child > 0)
@@ -79,7 +80,7 @@ internal static class Launcher
         Volatile.Write(ref ended, true);
 
         EndChildren();
-        File.Delete(path + PidSuffix);
+        File.Delete(path + ProcessSuffix);
         return 0;
     }
 

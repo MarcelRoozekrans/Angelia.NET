@@ -35,6 +35,9 @@ internal sealed class StandIn : IDisposable
     /// <summary>What the stand-in does once it has recorded its start: say that it is ready, and wait.</summary>
     public static string Ready => """echo "{\"bridgeSessionId\":\"session_test\"}" > "$files/sessions/$$.json"; exec sleep 600""";
 
+    /// <summary>Holds the stand-in up until <see cref="Release"/>.</summary>
+    public const string UntilReleased = """until [ -e "$root/released" ]; do sleep 0.05; done""" + "\n";
+
     /// <summary>An id of its own: a stop ends every process on the machine with that id, also one of a test that runs next to it.</summary>
     public static string NewId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
 
@@ -68,6 +71,8 @@ internal sealed class StandIn : IDisposable
             """);
         File.SetUnixFileMode(Claude, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
+
+    public void Release() => File.WriteAllText(Path.Combine(_root, "released"), "");
 
     public void Trust(params string[] folders)
     {
