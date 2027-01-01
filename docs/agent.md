@@ -17,7 +17,7 @@
 
 * **Trusted folders.** Run `claude` once in every folder that you want to offer and accept the trust dialog, and any question about an MCP server in that folder. In a git repository the root counts, also for a folder in it and for its worktrees. The agent never accepts trust itself: it refuses a folder that is not trusted, and ends a session that gets stuck in a dialog.
 
-The server must be version 0.5 or newer. Upgrade the server before the agents.
+The server must be at least the version of the agent. Upgrade the server before the agents.
 
 ## Install it
 
@@ -145,7 +145,7 @@ When a worker key leaks, whoever has it can read the tasks for that one machine 
 
 The chat needs the Angelia connector, with the client id that is in the list. Then ask for it in your own words, for example:
 
-> Use Angelia. See which machines are online, and start a session on `nuc` in the folder `app` with this goal: the test suite passes without skipped tests, and the change is on a branch with an open pull request. Wait for its result, tell me what it did, and then stop the session.
+> Use Angelia. See which machines are online, and start a session on `workstation` in the folder `app` with this goal: the test suite passes without skipped tests, and the change is on a branch with an open pull request. Wait for its result, tell me what it did, and then stop the session.
 
 The chat uses these tools for it:
 
@@ -154,7 +154,7 @@ The chat uses these tools for it:
 
    ```json
    {
-     "machine": "nuc",
+     "machine": "workstation",
      "folder": "app",
      "name": "green tests",
      "goal": "The test suite passes without skipped tests, and the change is on a branch with an open pull request. Or stop after 20 turns."
