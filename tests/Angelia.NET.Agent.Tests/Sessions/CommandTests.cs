@@ -14,7 +14,10 @@ public sealed class CommandTests
         var whole = await Command.RunAsync("/bin/sh", ["-c", "echo x"], "/", Nothing, CancellationToken.None);
         var open = await Command.RunAsync("/bin/sh", ["-c", "sleep 3 & echo x"], "/", Nothing, CancellationToken.None);
 
-        Assert.Equal(new CommandResult(0, "x\n", "", Whole: true), whole);
-        Assert.Equal(new CommandResult(0, "x\n", "", Whole: false), open);
+        var openError = await Command.RunAsync("/bin/sh", ["-c", "sleep 3 > /dev/null & echo x"], "/", Nothing, CancellationToken.None);
+
+        Assert.Equal(new CommandResult(0, "x\n", "", Whole: true, ErrorWhole: true), whole);
+        Assert.Equal(new CommandResult(0, "x\n", "", Whole: false, ErrorWhole: false), open);
+        Assert.Equal(new CommandResult(0, "x\n", "", Whole: true, ErrorWhole: false), openError);
     }
 }

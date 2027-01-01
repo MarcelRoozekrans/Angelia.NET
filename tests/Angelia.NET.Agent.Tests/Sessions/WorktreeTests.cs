@@ -155,6 +155,8 @@ public sealed class WorktreeTests : IDisposable
     [InlineData("git branch done && git switch -q --detach done && echo x > new && git add new && " + GitAs + "commit -q -m x && " + GitAs + "rebase -q origin/main done", true)]
     [InlineData("echo x > new && git add new && " + GitAs + "commit -q -m x && git push -q origin HEAD:refs/heads/done && git checkout -q --detach origin/main", false)]
     [InlineData("git reflog expire --expire=now HEAD", true)]
+    [InlineData("git checkout -q -b done && git gc -q", false)]
+    [InlineData("echo x > new && git add new && " + GitAs + "commit -q -m x && git checkout -q --detach origin/main && git reflog expire --expire-unreachable=now HEAD", true)]
     [InlineData("git update-index --assume-unchanged first && echo x > first", true)]
     [InlineData("git update-index --skip-worktree first && echo x > first", true)]
     [InlineData("git update-index --skip-worktree first && rm first", true)]
@@ -227,6 +229,25 @@ public sealed class WorktreeTests : IDisposable
         Assert.Empty(Manager().LeftBehind());
         Assert.False(File.Exists(left));
         Assert.True(Directory.Exists(_claude.Worktree(_a1)));
+    }
+
+    [Fact]
+    public async Task A_signed_commit_does_not_keep_a_worktree_when_git_shows_signatures()
+    {
+        // A commit with a signature that says nothing, which is enough for git to write about it.
+        var signed = Path.Combine(Path.GetDirectoryName(_claude.Folder)!, "signed");
+        var parts = StandIn.Git(_claude.Folder, "cat-file", "commit", "HEAD").Split("\n\n", 2);
+        await File.WriteAllTextAsync(signed, $"{parts[0]}\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\n{parts[1]}\n", Ct);
+        var commit = StandIn.Git(_claude.Folder, "hash-object", "-t", "commit", "-w", signed);
+        StandIn.Git(_claude.Folder, "push", "--quiet", "--force", "origin", commit + ":refs/heads/main");
+        StandIn.Git(_claude.Folder, "config", "log.showSignature", "true");
+        var manager = Manager();
+        await manager.StartAsync(Request(_a1), Ct);
+        Assert.Equal(commit, StandIn.Git(_claude.Worktree(_a1), "rev-parse", "HEAD"));
+
+        await manager.StopAsync(_a1, Ct);
+
+        Assert.False(State(manager, _a1).WorktreeKept);
     }
 
     [Fact]

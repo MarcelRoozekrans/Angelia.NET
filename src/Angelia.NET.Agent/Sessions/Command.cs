@@ -68,13 +68,14 @@ internal static class Command
                 var output = new StringBuilder();
                 var error = new StringBuilder();
                 var whole = ReadAsync(process.StandardOutput, output);
-                var read = Task.WhenAll(whole, ReadAsync(process.StandardError, error));
+                var wholeError = ReadAsync(process.StandardError, error);
+                var read = Task.WhenAll(whole, wholeError);
                 await process.WaitForExitAsync(ct).ConfigureAwait(false);
                 await Task.WhenAny(read, Task.Delay(Rest, ct)).ConfigureAwait(false);
 
                 // Asked before the output is taken: what comes in between may be missing in it.
-                var isWhole = whole.IsCompletedSuccessfully && await whole.ConfigureAwait(false);
-                return new CommandResult(process.ExitCode, Text(output), Text(error), isWhole);
+                var (isWhole, isErrorWhole) = (await IsWholeAsync(whole).ConfigureAwait(false), await IsWholeAsync(wholeError).ConfigureAwait(false));
+                return new CommandResult(process.ExitCode, Text(output), Text(error), isWhole, isErrorWhole);
             }
             finally
             {
@@ -85,6 +86,9 @@ internal static class Command
             }
         }
     }
+
+    /// <summary>Whether a stream was read to its end by now.</summary>
+    private static async Task<bool> IsWholeAsync(Task<bool> read) => read.IsCompletedSuccessfully && await read.ConfigureAwait(false);
 
     private static string Text(StringBuilder text)
     {

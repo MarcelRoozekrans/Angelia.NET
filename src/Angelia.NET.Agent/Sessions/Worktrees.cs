@@ -277,6 +277,7 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
                 return Result<string, string>.Failure(error);
             }
 
+            await LinkLogAsync(id, path, ct).ConfigureAwait(false);
             var start = Path.TrimEndingDirectorySeparator(Path.Combine(path, prefix));
             if (!Directory.Exists(start))
             {
@@ -441,7 +442,7 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
     {
         string[] question = ["status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"];
         var result = await Git.ExecuteAsync(path, question, ct).ConfigureAwait(false);
-        if (result is { Code: 0, Whole: true, Error: "" })
+        if (result is { Code: 0, Whole: true, ErrorWhole: true, Error: "" })
         {
             return result.Output.Length == 0;
         }
@@ -470,18 +471,19 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
 
     /// <summary>
     /// Every commit that HEAD of the worktree ever pointed to. It does not matter how it got there or why it left: one that
-    /// is on no branch now may be wanted. Null when the log does not go back to the start, because then one can be missing.
+    /// is on no branch now may be wanted. Null when git has no log of HEAD, or not the whole one.
     /// </summary>
     private async Task<IReadOnlyList<string>?> CommitsAsync(string id, string path, CancellationToken ct)
     {
         if (await AskAsync(id, path, ["rev-parse", "--verify", StartRef], ct).ConfigureAwait(false) is not { } start
-            || await AskAsync(id, path, ["reflog", "show", "--format=%H", "HEAD"], ct).ConfigureAwait(false) is not { } log)
+            || await LogFilesAsync(id, path, ct).ConfigureAwait(false) is not { } files)
         {
             return null;
         }
 
-        var commits = log.Split('\n');
-        if (!string.Equals(commits[^1], start, StringComparison.Ordinal))
+        var commits = await ReadLogAsync(files.Log, ct).ConfigureAwait(false);
+        var all = await ReadLogAsync(files.Link, ct).ConfigureAwait(false);
+        if (commits.Count == 0 || !string.Equals(commits[0], start, StringComparison.Ordinal) || !commits.SequenceEqual(all, StringComparer.Ordinal))
         {
             AgentLog.WorktreeWithoutLog(logger, id);
             return null;
@@ -489,6 +491,32 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
 
         return [.. commits.Prepend("HEAD").Distinct(StringComparer.Ordinal)];
     }
+
+    /// <summary>
+    /// Gives the log of HEAD a second name. git adds a line to the same file, and writes a new file when it cleans up and
+    /// leaves out old lines. So as long as both names say the same, nothing was left out. Without a log there is no link,
+    /// and then the worktree stays.
+    /// </summary>
+    private async Task LinkLogAsync(string id, string path, CancellationToken ct)
+    {
+        if (await LogFilesAsync(id, path, ct).ConfigureAwait(false) is { } files)
+        {
+            _ = Native.Link(files.Log, files.Link);
+        }
+    }
+
+    /// <summary>The log of HEAD and its second name. Both are in the folder that git keeps for the worktree, so they go with it.</summary>
+    private async Task<(string Log, string Link)?> LogFilesAsync(string id, string path, CancellationToken ct) =>
+        await AskAsync(id, path, ["rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD"], ct).ConfigureAwait(false) is { } log
+        && await AskAsync(id, path, ["rev-parse", "--path-format=absolute", "--git-path", "angelia-log"], ct).ConfigureAwait(false) is { } link
+            ? (log, link)
+            : null;
+
+    /// <summary>The commits in a log, the oldest first. Each line is "&lt;old&gt; &lt;new&gt; &lt;who and when&gt;", a tab and a message. Empty when there is none.</summary>
+    private static async Task<IReadOnlyList<string>> ReadLogAsync(string file, CancellationToken ct) =>
+        File.Exists(file)
+            ? [.. (await File.ReadAllLinesAsync(file, ct).ConfigureAwait(false)).Select(static l => l.Split(' ', 3)).Select(static ids => ids.Length == 3 ? ids[1] : "")]
+            : [];
 
     /// <summary>
     /// Whether git keeps this folder for the worktree. <c>modules</c> is there when submodules were checked out, which can
@@ -578,7 +606,7 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
     private string? Failed(string id, IReadOnlyList<string> arguments, CommandResult? result)
     {
         var error = result?.Error.Trim().ReplaceLineEndings(" | ") ?? "it cannot be started";
-        if (result is { Code: 0, Whole: false })
+        if (result is { Code: 0, Whole: false } or { Code: 0, Error: "" })
         {
             error = "its answer was not complete";
         }
