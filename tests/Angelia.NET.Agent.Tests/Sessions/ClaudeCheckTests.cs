@@ -23,7 +23,7 @@ public sealed class ClaudeCheckTests : IDisposable
     [Fact]
     public async Task A_machine_that_is_ready_has_every_point_in_order()
     {
-        var points = await new SessionCheck(Settings(), new FolderCheck(Settings(), new FolderTrust(_claude.Paths), StandIn.Timings), Check()).RunAsync("app", [], _cts.Token);
+        var points = await new SessionCheck(new FolderCheck(new FolderTrust(_claude.Paths), StandIn.Timings), Check()).RunAsync("app", SessionFolder.Find(Settings(), "app"), [], _cts.Token);
 
         Assert.Equal(
             "folder, folder_trust, git_clone, git_remote, claude_sign_in, permission_mode, mcp_servers, angelia, plugins",
@@ -34,7 +34,7 @@ public sealed class ClaudeCheckTests : IDisposable
     [Fact]
     public async Task Without_the_folder_only_the_permission_mode_is_checked()
     {
-        var points = await new SessionCheck(Settings("plan"), new FolderCheck(Settings(), new FolderTrust(_claude.Paths), StandIn.Timings), Check("plan")).RunAsync("docs", ["github", "x"], _cts.Token);
+        var points = await new SessionCheck(new FolderCheck(new FolderTrust(_claude.Paths), StandIn.Timings), Check("plan")).RunAsync("docs", SessionFolder.Find(Settings(), "docs"), ["github", "x"], _cts.Token);
 
         Assert.Equal("folder, permission_mode", string.Join(", ", points.Where(p => string.Equals(p.Outcome, "failed", StringComparison.Ordinal)).Select(p => p.Name)));
         Assert.Equal(9, points.Count(p => string.Equals(p.Outcome, "not_checked", StringComparison.Ordinal)));
@@ -46,7 +46,7 @@ public sealed class ClaudeCheckTests : IDisposable
         _claude.Trust();
         _claude.Answer("auth status", """{"loggedIn":false}""", 1);
 
-        var points = await new SessionCheck(Settings(), new FolderCheck(Settings(), new FolderTrust(_claude.Paths), StandIn.Timings), Check()).RunAsync("app", [], _cts.Token);
+        var points = await new SessionCheck(new FolderCheck(new FolderTrust(_claude.Paths), StandIn.Timings), Check()).RunAsync("app", SessionFolder.Find(Settings(), "app"), [], _cts.Token);
 
         Assert.Equal(
             "folder ok, folder_trust failed, git_clone ok, git_remote not_checked, claude_sign_in failed, permission_mode ok, mcp_servers ok, angelia ok, plugins ok",

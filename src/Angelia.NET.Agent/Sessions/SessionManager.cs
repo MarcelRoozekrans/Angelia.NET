@@ -297,12 +297,13 @@ internal sealed class SessionManager(
 
                 // First, so a machine that is not ready gets no worktree. It also says whether the trust is accepted, without
                 // which making one may not run the hooks of the clone.
-                if (Problems(await check.RunAsync(request.Folder, request.Tools ?? [], start.Token).ConfigureAwait(false)) is { } problems)
+                var clone = SessionFolder.Find(settings, request.Folder);
+                if (Problems(await check.RunAsync(request.Folder, clone, request.Tools ?? [], start.Token).ConfigureAwait(false)) is { } problems)
                 {
                     return problems;
                 }
 
-                var clone = SessionFolder.Find(settings, request.Folder);
+                // The path that was checked, and not looked up again: a link in the config can lead to another clone by now.
                 folder = clone.IsSuccess
                     ? await worktrees.CreateAsync(session.Id, request.Folder, clone.Value, start.Token).ConfigureAwait(false)
                     : clone;

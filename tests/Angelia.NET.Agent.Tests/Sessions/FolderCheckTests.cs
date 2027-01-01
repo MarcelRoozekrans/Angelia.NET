@@ -190,7 +190,7 @@ public sealed class FolderCheckTests : IDisposable
             settings = settings with { Folders = new Dictionary<string, string>(StringComparer.Ordinal) { ["app"] = folder } };
         }
 
-        var points = await new FolderCheck(settings, new FolderTrust(_claude.Paths), timings ?? StandIn.Timings).RunAsync(key, _cts.Token);
+        var points = await new FolderCheck(new FolderTrust(_claude.Paths), timings ?? StandIn.Timings).RunAsync(key, SessionFolder.Find(settings, key), _cts.Token);
 
         // A failed point says what to do, and no point says where the folder is.
         Assert.All(points, p => Assert.Equal(string.Equals(p.Outcome, "failed", StringComparison.Ordinal), p.Advice is not null));

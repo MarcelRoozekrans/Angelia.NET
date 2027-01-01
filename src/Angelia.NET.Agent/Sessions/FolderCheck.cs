@@ -1,4 +1,4 @@
-using Angelia.NET.Agent.Configuration;
+using ZeroAlloc.Results;
 
 namespace Angelia.NET.Agent.Sessions;
 
@@ -7,12 +7,11 @@ namespace Angelia.NET.Agent.Sessions;
 /// nothing and writes nothing into the clone. What is in the clone, such as uncommitted changes, does not matter,
 /// because a session never works in the clone itself.
 /// </summary>
-internal sealed class FolderCheck(AgentSettings settings, FolderTrust trust, SessionTimings timings)
+internal sealed class FolderCheck(FolderTrust trust, SessionTimings timings)
 {
     /// <summary>Every point of the folder with the key <paramref name="key"/>, in a fixed order.</summary>
-    public async Task<IReadOnlyList<CheckPoint>> RunAsync(string key, CancellationToken ct)
+    public async Task<IReadOnlyList<CheckPoint>> RunAsync(string key, Result<string, string> found, CancellationToken ct)
     {
-        var found = SessionFolder.Find(settings, key);
         if (!found.IsSuccess)
         {
             return

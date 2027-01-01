@@ -79,7 +79,7 @@ internal sealed class StandIn : IDisposable
 
     /// <summary>The check that the agent does before a start.</summary>
     public SessionCheck Check(AgentSettings settings, SessionTimings? timings = null) => new(
-        settings, new FolderCheck(settings, new FolderTrust(Paths), timings ?? Timings), new ClaudeCheck(settings, Paths, timings ?? Timings));
+        new FolderCheck(new FolderTrust(Paths), timings ?? Timings), new ClaudeCheck(settings, Paths, timings ?? Timings));
 
     /// <summary>Replaces what the stand-in prints for a command that is not a session, such as <c>mcp list</c>, and its exit code.</summary>
     public void Answer(string command, string output, int exitCode = 0) =>

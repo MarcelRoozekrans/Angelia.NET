@@ -166,7 +166,7 @@ public sealed class SessionManagerTests : IDisposable
 
         var error = State(manager, _a1).Error!;
         Assert.Equal("failed", State(manager, _a1).Status);
-        var expected = (await _claude.Check(settings).RunAsync(folder, tools, Ct)).Where(static p => p.Advice is not null).ToArray();
+        var expected = (await _claude.Check(settings).RunAsync(folder, SessionFolder.Find(settings, folder), tools, Ct)).Where(static p => p.Advice is not null).ToArray();
         string[] names = ["folder_trust", "git_clone", "claude_sign_in", "permission_mode", "mcp_servers", "angelia", "plugins", .. tools.Select(static t => "tool:" + t)];
         Assert.Equal(names, expected.Select(static p => p.Name), StringComparer.Ordinal);
         Assert.EndsWith(string.Concat(expected.Select(static p => $"\n- {p.Name}: {p.Advice}")), error, StringComparison.Ordinal);
@@ -205,6 +205,24 @@ public sealed class SessionManagerTests : IDisposable
 
         Assert.Contains("\n- folder: The folder 'app' does not exist any more. Choose", State(manager, _a1).Error, StringComparison.Ordinal);
         Assert.Contains("\n- permission_mode: ", State(manager, _a1).Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_worktree_comes_from_the_clone_that_was_checked()
+    {
+        // The config names a link, which leads to another clone once the check has begun. That one is not trusted.
+        var root = Path.GetDirectoryName(_claude.Claude)!;
+        StandIn.Git(root, "clone", "--quiet", _claude.Origin, "elsewhere");
+        var link = Path.Combine(root, "link");
+        Directory.CreateSymbolicLink(link, _claude.Folder);
+        _claude.AnswerWith("auth status", "ln -sfn \"$root/elsewhere\" \"$root/link\"; echo '{\"loggedIn\":true,\"authMethod\":\"claude.ai\"}'");
+        var settings = _claude.Settings() with { Folders = new Dictionary<string, string>(StringComparer.Ordinal) { ["app"] = link } };
+        var manager = Manager(settings: settings);
+
+        await manager.StartAsync(Request(_a1, goal: "x"), Ct);
+
+        Assert.Equal(Path.Combine(root, "elsewhere"), Native.RealPath(link));
+        Assert.Equal(Path.Combine(_claude.Folder, ".git"), StandIn.Git(_claude.StartedIn(_a1), "rev-parse", "--git-common-dir"));
     }
 
     [Fact]
