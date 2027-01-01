@@ -4,7 +4,8 @@ namespace Angelia.NET.Agent.Sessions;
 /// <param name="Start">How long a session may take to get past its start dialogs.</param>
 /// <param name="Poll">How often the agent looks at a session.</param>
 /// <param name="Retry">How long it waits after a failed call to the server.</param>
-internal sealed record SessionTimings(TimeSpan Start, TimeSpan Poll, TimeSpan Retry)
+/// <param name="Command">How long a command that checks the machine may take. The answer has to reach a hub that waits for it.</param>
+internal sealed record SessionTimings(TimeSpan Start, TimeSpan Poll, TimeSpan Retry, TimeSpan Command)
 {
-    public static readonly SessionTimings Default = new(TimeSpan.FromSeconds(60), TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(5));
+    public static readonly SessionTimings Default = new(TimeSpan.FromSeconds(60), TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10));
 }

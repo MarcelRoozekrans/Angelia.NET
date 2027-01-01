@@ -8,16 +8,18 @@ public sealed class FolderTrustTests : IDisposable
 {
     private readonly StandIn _claude = new();
 
+    public FolderTrustTests() => _claude.Trust(_claude.Plain);
+
     public void Dispose() => _claude.Dispose();
 
     [Fact]
     public void A_folder_counts_by_its_own_entry_or_one_above_it()
     {
-        Assert.True(IsAccepted(_claude.Folder));
+        Assert.True(IsAccepted(_claude.Plain));
         Assert.True(IsAccepted(Make("sub/deeper")));
 
         _claude.Trust(Make("sub"));
-        Assert.False(IsAccepted(_claude.Folder));
+        Assert.False(IsAccepted(_claude.Plain));
         Assert.False(IsAccepted(Make("sub-other")));
     }
 
@@ -74,10 +76,10 @@ public sealed class FolderTrustTests : IDisposable
             File.WriteAllText(_claude.Paths.ClaudeConfig, config);
         }
 
-        Assert.False(IsAccepted(_claude.Folder));
+        Assert.False(IsAccepted(_claude.Plain));
     }
 
     private bool IsAccepted(string folder) => new FolderTrust(_claude.Paths).IsAccepted(folder);
 
-    private string Make(string name) => Directory.CreateDirectory(Path.Combine(_claude.Folder, name)).FullName;
+    private string Make(string name) => Directory.CreateDirectory(Path.Combine(_claude.Plain, name)).FullName;
 }
