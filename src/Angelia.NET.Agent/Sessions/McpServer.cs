@@ -28,8 +28,9 @@ internal sealed record McpServer(string Name, string State, string? Url)
 
                 servers.Add(new McpServer(name, state, Text(json.RootElement, "displayUrl")));
             }
-            catch (JsonException)
+            catch (Exception e) when (e is JsonException or InvalidOperationException)
             {
+                // Not JSON, or a text in it that is no text, such as half a surrogate pair.
                 return null;
             }
         }

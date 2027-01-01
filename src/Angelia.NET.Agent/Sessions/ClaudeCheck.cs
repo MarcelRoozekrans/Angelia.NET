@@ -21,7 +21,8 @@ internal sealed class ClaudeCheck(AgentSettings settings, AgentPaths paths, Sess
 
     /// <summary>
     /// Every point, in a fixed order. <paramref name="folder"/> is the path of the folder with the key
-    /// <paramref name="key"/>, or null when there is none; then only what does not need it is checked.
+    /// <paramref name="key"/>, or null when there is none; then only what does not need it is checked. Its trust does not
+    /// matter here: in a folder that is not trusted these commands run nothing from it, see docs/agent-notes.md.
     /// </summary>
     public async Task<IReadOnlyList<CheckPoint>> RunAsync(string key, string? folder, CancellationToken ct)
     {
@@ -130,8 +131,9 @@ internal sealed class ClaudeCheck(AgentSettings settings, AgentPaths paths, Sess
             using var document = JsonDocument.Parse(json ?? "");
             return question(document.RootElement);
         }
-        catch (JsonException)
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
+            // Not JSON, or a text in it that is no text, such as half a surrogate pair.
             return false;
         }
     }

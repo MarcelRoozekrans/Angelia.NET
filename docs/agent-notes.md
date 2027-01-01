@@ -167,7 +167,13 @@ Other states that were seen are `needs-auth`, `failed` and `not-checked`. The la
 
 **An approval in the clone holds in a new worktree of it**, so it does not have to be given again. Approved means here that Claude Code tried to connect: the two servers did not exist, so they showed `failed`.
 
-The list is that of the `.mcp.json` in the folder where the command runs. A clone that is on another branch, or has a changed `.mcp.json`, can have other servers than the worktree that a session gets. When such a server waits for approval only in the worktree, the session hangs in the start dialog and is ended, as above.
+The list is that of the `.mcp.json` in the folder where the command runs. A clone that is on another branch, or has a changed `.mcp.json`, can have other servers than the worktree that a session gets. A server that waits for approval only in the worktree can only be found there.
+
+### A folder that is not trusted
+
+`.claude/settings.json` in a folder had an `apiKeyHelper`, an `awsAuthRefresh`, hooks and `"enableAllProjectMcpServers": true`, and its `.mcp.json` had a server with a command and one with a `headersHelper`. Each of them left a file when it ran. The three commands of this part, run in that folder, left none as long as the folder was not trusted, and both servers were `pending-approval`. Once it was trusted, `claude mcp list` ran the server and the `headersHelper`.
+
+So these commands run nothing from a folder that is not trusted.
 
 ### `claude plugin list --json`
 

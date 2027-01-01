@@ -3,9 +3,8 @@ using Xunit;
 
 namespace Angelia.NET.Agent.Tests.Sessions;
 
-/// <summary>Runs alone, because it changes the environment of this process, which git in every other test would see too.</summary>
-[CollectionDefinition(nameof(GitEnvironmentTests), DisableParallelization = true)]
-[Collection(nameof(GitEnvironmentTests))]
+/// <summary>git does not follow variables that lead to another repository than that of the folder.</summary>
+[Collection(nameof(ChangesEnvironment))]
 public sealed class GitEnvironmentTests : IDisposable
 {
     private readonly StandIn _claude = new();

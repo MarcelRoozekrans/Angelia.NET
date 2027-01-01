@@ -6,6 +6,7 @@ using Xunit;
 namespace Angelia.NET.Agent.Tests.Sessions;
 
 /// <summary>Whether Claude Code is ready, with a stand-in for its commands that answers as docs/agent-notes.md observed.</summary>
+[Collection(nameof(ChangesEnvironment))]
 public sealed class ClaudeCheckTests : IDisposable
 {
     private static readonly string[] Commands = ["auth status", "mcp list --json", "mcp list", "plugin list --json"];
@@ -37,6 +38,19 @@ public sealed class ClaudeCheckTests : IDisposable
 
         Assert.Equal("folder, permission_mode", string.Join(", ", points.Where(p => string.Equals(p.Outcome, "failed", StringComparison.Ordinal)).Select(p => p.Name)));
         Assert.Equal(7, points.Count(p => string.Equals(p.Outcome, "not_checked", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task A_folder_that_is_not_trusted_fails_and_what_Claude_Code_says_is_still_checked()
+    {
+        _claude.Trust();
+        _claude.Answer("auth status", """{"loggedIn":false}""", 1);
+
+        var points = await new SessionCheck(Settings(), new FolderCheck(Settings(), new FolderTrust(_claude.Paths), StandIn.Timings), Check()).RunAsync("app", _cts.Token);
+
+        Assert.Equal(
+            "folder ok, folder_trust failed, git_clone ok, git_remote not_checked, claude_sign_in failed, permission_mode ok, mcp_servers ok, angelia ok, plugins ok",
+            Outcomes(points));
     }
 
     [Theory]
@@ -138,6 +152,7 @@ public sealed class ClaudeCheckTests : IDisposable
     [InlineData("""[{"id":"ci-watch@a","enabled":true},{"id":"coderabbit-merge@a","enabled":true}]""", "enabled: unattended.")]
     [InlineData("""[1,{"id":2,"enabled":true}]""", "enabled: unattended, ci-watch, coderabbit-merge.")]
     [InlineData("{}", "enabled: unattended, ci-watch, coderabbit-merge.")]
+    [InlineData("""[{"id":"\ud800","enabled":true}]""", "enabled: unattended, ci-watch, coderabbit-merge.")]
     [InlineData("No plugins", "enabled: unattended, ci-watch, coderabbit-merge.")]
     public async Task Each_plugin_that_is_missing_or_disabled_is_named(string output, string expected)
     {
@@ -159,6 +174,7 @@ public sealed class ClaudeCheckTests : IDisposable
     [InlineData("echo 'not JSON'")]
     [InlineData("""echo '{"name":"a"}'""")]
     [InlineData("echo 1")]
+    [InlineData("""echo '{"name":"\ud800","state":"connected"}'""")]
     public async Task A_list_of_servers_that_cannot_be_read_fails_what_depends_on_it(string script)
     {
         _claude.AnswerWith("mcp list --json", script + "; exit");
