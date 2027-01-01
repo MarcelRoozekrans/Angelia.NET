@@ -88,6 +88,18 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
     [InlineData("Waiting: is the result: done?", false)]
     [InlineData("Result: donequestion", false)]
     [InlineData("The Result: done", false)]
+    [InlineData("Result failed to upload", false)]
+    [InlineData("__Result:__ done", true)]
+    [InlineData("_Result: done_", true)]
+    [InlineData("> **Result**: `DONE`", true)]
+    [InlineData("# _Result_:\n\n__failed__", true)]
+    [InlineData("Result: done.", true)]
+    [InlineData("Result - done", false)]
+    [InlineData("Result: not done", false)]
+    [InlineData("Result: done_later", false)]
+    [InlineData("Result: done2", false)]
+    [InlineData("(Result: done)", false)]
+    [InlineData("Hello\nResult: done", false)]
     public async Task Only_a_result_counts_as_one(string body, bool counts)
     {
         await _agent.StartAsync(Ct);
@@ -96,6 +108,8 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
         await _hub.PostAsync(spawned.GetProperty("channel").GetString()!, "session", body, Ct);
 
         Assert.Equal(counts, Assert.Single(await SessionsAsync()).GetProperty("result_posted").GetBoolean());
+        var running = Assert.Single((await _agent.BeatAsync(Ct)).GetProperty("sessions").EnumerateArray());
+        Assert.Equal(counts ? JsonValueKind.Number : JsonValueKind.Null, running.GetProperty("result_age_seconds").ValueKind);
     }
 
     [Fact]
@@ -356,6 +370,57 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task A_fetch_that_fails_halfway_leaves_its_requests_for_the_next_one()
+    {
+        await InsertSpawnAndStopAsync();
+        await ExecuteAsync("""
+            CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no stops now'; END $$;
+            CREATE TRIGGER refuse_stops BEFORE UPDATE OF stop_fetched_at ON sessions FOR EACH ROW EXECUTE FUNCTION refuse();
+            """);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => _agent.FetchAsync(0, Ct));
+
+        await ExecuteAsync("DROP TRIGGER refuse_stops ON sessions");
+        await AssertHandedOutOnceAsync();
+    }
+
+    [Fact]
+    public async Task A_fetch_that_is_cancelled_halfway_leaves_its_requests_for_the_next_one()
+    {
+        await InsertSpawnAndStopAsync();
+        await using var connection = new NpgsqlConnection(_host.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using (var transaction = await connection.BeginTransactionAsync(Ct))
+        {
+            // Holds up the statement that takes the stops, and not the one before it.
+            await using var hold = new NpgsqlCommand("SELECT 1 FROM sessions WHERE id = 'ending' FOR UPDATE", connection, transaction);
+            await hold.ExecuteNonQueryAsync(Ct);
+            using var gone = new CancellationTokenSource();
+            var fetch = _agent.FetchAsync(0, gone.Token);
+
+            // On a connection of its own, because a transaction keeps seeing the activity of its first look.
+            await using var watcher = new NpgsqlConnection(_host.ConnectionString);
+            await watcher.OpenAsync(Ct);
+            await using var blocked = new NpgsqlCommand("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'", watcher);
+            while (await blocked.ExecuteScalarAsync(Ct) is 0L)
+            {
+                await Task.Delay(20, Ct);
+            }
+
+            await gone.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fetch);
+
+            // The server notices that the agent went away while the row is still held.
+            while (await blocked.ExecuteScalarAsync(Ct) is not 0L)
+            {
+                await Task.Delay(20, Ct);
+            }
+        }
+
+        await AssertHandedOutOnceAsync();
+    }
+
+    [Fact]
     public async Task A_request_that_went_stale_during_a_restart_is_not_handed_out_and_a_silent_session_fails()
     {
         await _agent.BeatAsync(Ct);
@@ -424,6 +489,23 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
         }
 
         return [.. (await _hub.CallJsonAsync("list_sessions", arguments, Ct)).GetProperty("sessions").EnumerateArray()];
+    }
+
+    private Task InsertSpawnAndStopAsync() => ExecuteAsync("""
+        INSERT INTO sessions (id, owner_sub, machine, folder, name, prompt, channel, status, spawn_fetched_at, stop_requested_at) VALUES
+          ('new', 'user-1', 'machine-one', 'app', 'a', 'x', 'session-new', 'starting', NULL, NULL),
+          ('ending', 'user-1', 'machine-one', 'app', 'b', 'x', 'session-ending', 'running', now(), now())
+        """);
+
+    private async Task AssertHandedOutOnceAsync()
+    {
+        var next = await _agent.FetchAsync(0, Ct);
+        Assert.Equal("new", Assert.Single(next.GetProperty("spawn").EnumerateArray()).GetProperty("id").GetString());
+        Assert.Equal("ending", Assert.Single(next.GetProperty("stop").EnumerateArray()).GetString());
+
+        var last = await _agent.FetchAsync(0, Ct);
+        Assert.Empty(last.GetProperty("spawn").EnumerateArray());
+        Assert.Empty(last.GetProperty("stop").EnumerateArray());
     }
 
     private async Task ExecuteAsync(string sql)
