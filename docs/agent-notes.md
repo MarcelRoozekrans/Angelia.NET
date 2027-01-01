@@ -124,3 +124,57 @@ A trusted folder can still stop at a dialog. The folder `mcp`, with an `.mcp.jso
   ```
 
 **Decision:** the agent keeps a small process of its own as the parent of each session. It is a subreaper, so it can end everything that is left when `claude` ends. Each session also gets a variable with its id, which finds its processes when that parent is gone. Two kinds can stay behind: a process with other rights, such as one started with `sudo`, and, when that parent itself was killed, a detached process that cleared its environment.
+
+## Asking Claude Code whether it is ready
+
+Observed on 2027-01-01 with Claude Code 2.1.358. The commands below start no session. They were run on the machine that is signed in, and again with `CLAUDE_CONFIG_DIR` set to a throwaway folder, which is a Claude Code that is not signed in. Values of an account are left out.
+
+### `claude auth status`
+
+It prints one JSON object over several lines.
+
+| Sign-in | `loggedIn` | `authMethod` | Exit code |
+|---|---|---|---|
+| to claude.ai | `true` | `claude.ai` | 0 |
+| none | `false` | `none` | 1 |
+| none, with `ANTHROPIC_API_KEY` set | `true` | `api_key`, and `apiKeySource` names the variable | 0 |
+
+The object also holds the mail address and the organisation of the account, so the agent never logs it or passes it on.
+
+### `claude mcp list --json`
+
+`--help` does not name `--json`. It prints one object per line, and nothing at all when there is no server. The exit code was 0 in every case, also with servers that fail. It took 4 to 5 seconds on a machine with 17 servers, because it connects to them.
+
+```json
+{"name":"claude.ai <name>","type":"claudeai-proxy","state":"connected"}
+{"name":"<name>","type":"http","displayUrl":"https://<host>/mcp","state":"connected"}
+{"name":"<name>","type":"stdio","state":"pending-approval"}
+```
+
+Other states that were seen are `needs-auth`, `failed` and `not-checked`. The last one is for a server that runs on the machine, when the folder is not trusted. A server of `.mcp.json` that the user refused is not in the list.
+
+**A claude.ai connector is in the list, without its address.** `claude mcp list` without `--json` shows that address, as `claude.ai <name>: https://<host>/mcp - ✔ Connected`. `claude mcp get` does not. So the agent takes the state of a connector from the JSON and its address from the list for people. When that list changes, the address is not found and the connector does not count as Angelia.
+
+### An MCP server that was approved, in a new worktree
+
+`.mcp.json` with the servers `x59` and `y59` was committed in a trusted repository, and a worktree of it was made outside of it with `git worktree add --detach`.
+
+| Answer in the repository | State there | State in the worktree |
+|---|---|---|
+| none | `pending-approval` | `pending-approval` |
+| `enabledMcpjsonServers` in its `.claude/settings.local.json`, which git does not track | approved | approved |
+| `enabledMcpjsonServers` in its entry in `.claude.json` | approved | approved |
+
+**An approval in the clone holds in a new worktree of it**, so it does not have to be given again. Approved means here that Claude Code tried to connect: the two servers did not exist, so they showed `failed`.
+
+The list is that of the `.mcp.json` in the folder where the command runs. A clone that is on another branch, or has a changed `.mcp.json`, can have other servers than the worktree that a session gets. A server that waits for approval only in the worktree can only be found there.
+
+### A folder that is not trusted
+
+`.claude/settings.json` in a folder had an `apiKeyHelper`, an `awsAuthRefresh`, hooks and `"enableAllProjectMcpServers": true`, and its `.mcp.json` had a server with a command and one with a `headersHelper`. Each of them left a file when it ran. The three commands of this part, run in that folder, left none as long as the folder was not trusted, and both servers were `pending-approval`. Once it was trusted, `claude mcp list` ran the server and the `headersHelper`.
+
+So these commands run nothing from a folder that is not trusted.
+
+### `claude plugin list --json`
+
+It prints one JSON array, with exit code 0. Each entry has an `id`, which is the name, an `@` and the marketplace, and `enabled`. A plugin that is installed for one project is in the list everywhere, but is `enabled` only in that project and, when it was installed with `--scope local`, in the worktrees of it. One that is turned off with `claude plugin disable` has `"enabled": false`.

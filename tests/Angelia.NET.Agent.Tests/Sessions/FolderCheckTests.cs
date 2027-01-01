@@ -6,6 +6,7 @@ using Xunit;
 namespace Angelia.NET.Agent.Tests.Sessions;
 
 /// <summary>Whether a session can get a worktree of a folder, with real git clones.</summary>
+[Collection(nameof(ChangesEnvironment))]
 public sealed class FolderCheckTests : IDisposable
 {
     private const string AllOk = "folder ok, folder_trust ok, git_clone ok, git_remote ok";
