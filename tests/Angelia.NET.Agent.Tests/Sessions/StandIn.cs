@@ -36,6 +36,11 @@ internal sealed class StandIn : IDisposable
             Path.Combine(_root, "claude.json"),
             AgentBinary());
         Trust(Folder);
+        Directory.CreateDirectory(Path.Combine(_root, "answers"));
+        Answer("auth status", """{"loggedIn":true,"authMethod":"claude.ai"}""");
+        Answer("mcp list --json", """{"name":"my mailbox","type":"http","displayUrl":"http://localhost/mcp","state":"connected"}""");
+        Answer("mcp list", "my mailbox: http://localhost/mcp (HTTP) - ✔ Connected");
+        Answer("plugin list --json", """[{"id":"unattended@a","enabled":true},{"id":"ci-watch@a","enabled":true},{"id":"coderabbit-merge@b","enabled":true}]""");
         Behave(Ready);
     }
 
@@ -72,12 +77,20 @@ internal sealed class StandIn : IDisposable
         TimeSpan.FromHours(24),
         TimeSpan.FromSeconds(1));
 
-    /// <summary>Replaces what the stand-in does after it recorded its start.</summary>
+    /// <summary>Replaces what the stand-in prints for a command that is not a session, such as <c>mcp list</c>, and its exit code.</summary>
+    public void Answer(string command, string output, int exitCode = 0) =>
+        AnswerWith(command, $"cat <<'END'\n{output}\nEND\nexit {exitCode.ToString(CultureInfo.InvariantCulture)}");
+
+    /// <summary>Replaces what the stand-in does for a command that is not a session.</summary>
+    public void AnswerWith(string command, string script) => File.WriteAllText(Path.Combine(_root, "answers", command), script + "\n");
+
+    /// <summary>Replaces what the stand-in does after it recorded its start. A command that is not a session gets its answer before that, and records nothing.</summary>
     public void Behave(string script)
     {
         File.WriteAllText(Claude, $"""
             #!/bin/bash
             root='{_root}'; files="$root/claude-files"
+            if [ -e "$root/answers/$*" ]; then . "$root/answers/$*"; exit; fi
             printf '%s\0' "$@" > "$root/$ANGELIA_AGENT_SESSION.args"
             pwd > "$root/$ANGELIA_AGENT_SESSION.pwd"
             env -0 > "$root/$ANGELIA_AGENT_SESSION.env"
