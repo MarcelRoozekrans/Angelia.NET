@@ -37,13 +37,15 @@ public sealed class FolderTrustTests : IDisposable
         Assert.False(IsAccepted(inside));
     }
 
-    [Fact]
-    public void A_worktree_counts_by_the_main_checkout_and_a_submodule_by_itself()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_worktree_counts_by_the_main_checkout_and_a_submodule_by_itself(bool relative)
     {
         var repository = Make("repository");
         var worktree = Make("worktree");
         var module = Make("repository/module");
-        File.WriteAllText(Path.Combine(worktree, ".git"), $"gitdir: {repository}/.git/worktrees/worktree\n");
+        File.WriteAllText(Path.Combine(worktree, ".git"), $"gitdir: {(relative ? "../repository" : repository)}/.git/worktrees/worktree\n");
         File.WriteAllText(Path.Combine(module, ".git"), "gitdir: ../.git/modules/module\n");
 
         _claude.Trust(repository);

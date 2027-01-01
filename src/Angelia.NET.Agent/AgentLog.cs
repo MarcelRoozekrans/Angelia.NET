@@ -14,8 +14,8 @@ internal static partial class AgentLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "{What} fails, and the agent tries again: {Problem}")]
     public static partial void Fails(ILogger logger, string what, string problem);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Session {Id} runs in the folder {Folder}")]
-    public static partial void SessionStarted(ILogger logger, string id, string folder);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Session {Id} runs")]
+    public static partial void SessionStarted(ILogger logger, string id);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Session {Id} failed: {Error}")]
     public static partial void SessionFailed(ILogger logger, string id, string error);

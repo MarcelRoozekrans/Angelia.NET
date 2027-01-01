@@ -2,6 +2,7 @@ using System.Collections;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Angelia.NET.Agent.Configuration;
 
 namespace Angelia.NET.Agent.Sessions;
 
@@ -33,9 +34,10 @@ internal static class Launcher
         File.Delete(path);
         Environment.CurrentDirectory = launch.Folder;
         var environment = Environment.GetEnvironmentVariables().Cast<DictionaryEntry>()
-            .Where(static v => v.Key is not "PWD" and not "OLDPWD")
+            .Where(static v => v.Key is not "PWD" and not "OLDPWD" and not AgentPaths.ClaudeConfigDirVariable)
             .Select(static v => $"{v.Key}={v.Value}")
-            .Append("PWD=" + launch.Folder);
+            .Append("PWD=" + launch.Folder)
+            .Concat(launch.ClaudeConfigDir is { } config ? [$"{AgentPaths.ClaudeConfigDirVariable}={config}"] : []);
 
         // From here on a process of the session whose own parent ends becomes a child of this one, whatever it did to
         // its environment, group or terminal.

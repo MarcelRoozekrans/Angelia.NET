@@ -71,7 +71,7 @@ internal sealed class RequestService(
         catch (Exception e)
         {
             AgentLog.RequestFailed(logger, id, e);
-            sessions.FailUnexpectedly(id);
+            await sessions.FailUnexpectedlyAsync(id).ConfigureAwait(false);
         }
     }
 }

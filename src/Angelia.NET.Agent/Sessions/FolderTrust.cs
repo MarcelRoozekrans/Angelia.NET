@@ -27,7 +27,7 @@ internal sealed class FolderTrust(AgentPaths paths)
                 ? HasEntry(projects, root)
                 : Upwards(folder).Any(f => HasEntry(projects, f));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {
             return false;
         }
@@ -51,15 +51,18 @@ internal sealed class FolderTrust(AgentPaths paths)
 
             if (File.Exists(git))
             {
-                return MainCheckout(File.ReadAllText(git)) ?? candidate;
+                return MainCheckout(candidate, File.ReadAllText(git)) ?? candidate;
             }
         }
 
         return null;
     }
 
-    /// <summary>For the <c>.git</c> file of a worktree, <c>gitdir: &lt;root&gt;/.git/worktrees/&lt;name&gt;</c>, the root of the main checkout.</summary>
-    private static string? MainCheckout(string pointer)
+    /// <summary>
+    /// For the <c>.git</c> file of a worktree, <c>gitdir: &lt;root&gt;/.git/worktrees/&lt;name&gt;</c>, the root of the main
+    /// checkout. The path in it can be relative to <paramref name="worktree"/>.
+    /// </summary>
+    private static string? MainCheckout(string worktree, string pointer)
     {
         const string prefix = "gitdir:";
         if (!pointer.StartsWith(prefix, StringComparison.Ordinal))
@@ -67,7 +70,7 @@ internal sealed class FolderTrust(AgentPaths paths)
             return null;
         }
 
-        var worktrees = Path.GetDirectoryName(pointer[prefix.Length..].Trim());
+        var worktrees = Path.GetDirectoryName(Path.GetFullPath(pointer[prefix.Length..].Trim(), worktree));
         var git = Path.GetDirectoryName(worktrees);
         return string.Equals(Path.GetFileName(worktrees), "worktrees", StringComparison.Ordinal)
             && string.Equals(Path.GetFileName(git), ".git", StringComparison.Ordinal)

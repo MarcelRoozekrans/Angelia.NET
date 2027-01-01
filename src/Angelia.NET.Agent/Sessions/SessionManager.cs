@@ -11,9 +11,12 @@ namespace Angelia.NET.Agent.Sessions;
 /// the config is the boundary of this machine and not the server.
 /// </summary>
 internal sealed class SessionManager(
-    AgentSettings settings, SessionTimings timings, Tmux tmux, FolderTrust trust, ClaudeSessionFile files, ILogger<SessionManager> logger)
+    AgentSettings settings, AgentPaths paths, SessionTimings timings, Tmux tmux, FolderTrust trust, ClaudeSessionFile files, ILogger<SessionManager> logger)
 {
     private const int MaxIdLength = 64;
+
+    /// <summary>What the server takes.</summary>
+    private const int MaxErrorLength = 1000;
 
     private readonly ConcurrentDictionary<string, AgentSession> _sessions = new(StringComparer.Ordinal);
     private readonly Lock _adding = new();
@@ -35,16 +38,39 @@ internal sealed class SessionManager(
             return;
         }
 
-        var error = await TryStartAsync(session, request, ct).ConfigureAwait(false);
-        if (session.Stopping)
+        var error = await LaunchAsync(session, request, ct).ConfigureAwait(false);
+        await FinishStartAsync(session, error, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Waits until a session whose process is there is ready, and ends it when it does not get that far. The end of a
+    /// start is written under the gate, as a stop is, so a session that was stopped is never said to run.
+    /// </summary>
+    private async Task FinishStartAsync(AgentSession session, string? error, CancellationToken ct)
+    {
+        // A session without a process failed or was stopped before it had one.
+        if (error is null && session.Pid != 0)
         {
-            // The stop says how it ended.
-            return;
+            error = await WaitUntilReadyAsync(session, ct).ConfigureAwait(false);
         }
 
-        if (error is not null)
+        await session.Gate.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            // Whatever did start must not stay behind.
+            if (session.Stopping)
+            {
+                // The stop says how it ended.
+                return;
+            }
+
+            if (error is null)
+            {
+                session.State = new SessionReport(SessionStatus.Running, files.Link(tmux.ClaudePid(session.Id)));
+                AgentLog.SessionStarted(logger, session.Id);
+                return;
+            }
+
+            // What did start must not stay behind.
             if (session.Pid != 0)
             {
                 await SessionProcesses.EndAsync(session.Id, session.Pid, ct).ConfigureAwait(false);
@@ -52,11 +78,11 @@ internal sealed class SessionManager(
             }
 
             Fail(session, error);
-            return;
         }
-
-        session.State = new SessionReport(SessionStatus.Running, files.Link(tmux.ClaudePid(session.Id)));
-        AgentLog.SessionStarted(logger, session.Id, request.Folder);
+        finally
+        {
+            session.Gate.Release();
+        }
     }
 
     /// <summary>
@@ -81,6 +107,13 @@ internal sealed class SessionManager(
             }
 
             session.Stopping = true;
+            if (session.Pid == 0)
+            {
+                // An earlier run of the agent can have started it. Its launcher must not be ended before its work is done.
+                session.Pid = (await tmux.ListAsync(ct).ConfigureAwait(false))
+                    .FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.Ordinal) && SessionProcesses.IsAlive(s.Pid, id)).Pid;
+            }
+
             if (await SessionProcesses.EndAsync(id, session.Pid, ct).ConfigureAwait(false))
             {
                 await tmux.CloseAsync(id, ct).ConfigureAwait(false);
@@ -94,56 +127,63 @@ internal sealed class SessionManager(
         }
         finally
         {
+            // One that could not be ended still runs, so it is not reported as stopped. The next request tries again.
+            session.Stopping = session.HasEnded;
             session.Gate.Release();
         }
     }
 
     /// <summary>Marks a session that was still starting as failed, after an error that the agent did not expect.</summary>
-    public void FailUnexpectedly(string id)
+    public async Task FailUnexpectedlyAsync(string id)
     {
-        if (_sessions.TryGetValue(id, out var session) && string.Equals(session.State.Status, SessionStatus.Starting, StringComparison.Ordinal))
+        if (!_sessions.TryGetValue(id, out var session))
         {
-            Fail(session, "The agent could not start the session. Its log on the machine says why.");
+            return;
+        }
+
+        await session.Gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            if (string.Equals(session.State.Status, SessionStatus.Starting, StringComparison.Ordinal))
+            {
+                Fail(session, "The agent could not start the session. Its log on the machine says why.");
+            }
+        }
+        finally
+        {
+            session.Gate.Release();
         }
     }
 
     /// <summary>Forgets a session that ended and whose end the server knows.</summary>
-    public void Forget(AgentSession session)
-    {
-        if (_sessions.TryRemove(session.Id, out _))
-        {
-            session.Dispose();
-        }
-    }
+    public void Forget(AgentSession session) => _sessions.TryRemove(session.Id, out _);
 
     /// <summary>The ids of the server are letters and digits. The id becomes a name in tmux and a file name.</summary>
     private static bool IsId(string id) => id.Length is > 0 and <= MaxIdLength && id.All(char.IsAsciiLetterOrDigit);
 
     private AgentSession? Add(string id)
     {
-        AgentSession session;
+        var session = new AgentSession(id);
         lock (_adding)
         {
-            var running = _sessions.Values.Count(static s => !s.HasEnded);
-            session = new AgentSession(id);
-            if (!_sessions.TryAdd(id, session))
+            if (_sessions.ContainsKey(id))
             {
-                session.Dispose();
                 return null;
             }
 
-            if (running < settings.MaxSessions)
+            // Before anyone else can see the session, so this needs no gate.
+            if (_sessions.Values.Count(static s => !s.HasEnded) >= settings.MaxSessions)
             {
-                return session;
+                Fail(session, $"This machine is at its maximum of {settings.MaxSessions} sessions.");
             }
-        }
 
-        Fail(session, $"This machine is at its maximum of {settings.MaxSessions} sessions.");
-        return null;
+            // A stop can have added it in the meantime.
+            return _sessions.TryAdd(id, session) && !session.HasEnded ? session : null;
+        }
     }
 
-    /// <summary>Starts the session and waits until it is ready. Returns what went wrong, or null.</summary>
-    private async Task<string?> TryStartAsync(AgentSession session, SpawnRequest request, CancellationToken ct)
+    /// <summary>Makes the window of the session. Returns what went wrong, or null.</summary>
+    private async Task<string?> LaunchAsync(AgentSession session, SpawnRequest request, CancellationToken ct)
     {
         var launch = Prepare(request);
         if (!launch.IsSuccess)
@@ -167,13 +207,12 @@ internal sealed class SessionManager(
 
             session.Pid = pid.Value;
             await SessionProcesses.WaitUntilMarkedAsync(session.Pid, session.Id, ct).ConfigureAwait(false);
+            return null;
         }
         finally
         {
             session.Gate.Release();
         }
-
-        return await WaitUntilReadyAsync(session, ct).ConfigureAwait(false);
     }
 
     private Result<LaunchFile, string> Prepare(SpawnRequest request)
@@ -197,7 +236,7 @@ internal sealed class SessionManager(
 
         var arguments = ClaudeCommand.Arguments(request, settings.PermissionMode);
         return arguments.IsSuccess
-            ? Result<LaunchFile, string>.Success(new LaunchFile(settings.Claude, folder, arguments.Value))
+            ? Result<LaunchFile, string>.Success(new LaunchFile(settings.Claude, folder, arguments.Value, paths.ClaudeConfigDir))
             : Result<LaunchFile, string>.Failure(arguments.Error);
     }
 
@@ -229,7 +268,7 @@ internal sealed class SessionManager(
 
     private void Fail(AgentSession session, string error)
     {
-        session.State = new SessionReport(SessionStatus.Failed, Error: error);
+        session.State = new SessionReport(SessionStatus.Failed, Error: error.Length > MaxErrorLength ? error[..MaxErrorLength] : error);
         AgentLog.SessionFailed(logger, session.Id, error);
     }
 }

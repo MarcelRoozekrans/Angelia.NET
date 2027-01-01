@@ -41,6 +41,31 @@ internal sealed class Tmux(AgentPaths paths)
         return Result<int, string>.Failure(error.Length > 0 ? error : "tmux gave no process id.");
     }
 
+    /// <summary>
+    /// The id and the process of every session in the agent's tmux server. When someone split a window, the first pane is
+    /// the one that the agent made.
+    /// </summary>
+    public async Task<IReadOnlyList<(string Id, int Pid)>> ListAsync(CancellationToken ct)
+    {
+        var (code, output, error) = await RunAsync(["list-panes", "-a", "-F", "#{session_name} #{pane_pid}"], ct).ConfigureAwait(false);
+        if (code != 0)
+        {
+            // Anything else must not be taken for "no sessions": the server would then hear that they all stopped.
+            return error.Contains("no server running", StringComparison.Ordinal) || error.Contains("No such file or directory", StringComparison.Ordinal)
+                ? []
+                : throw new InvalidOperationException("tmux cannot list the sessions: " + error);
+        }
+
+        return
+        [
+            .. output.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(static line => line.Split(' '))
+                .Where(static parts => parts.Length == 2)
+                .DistinctBy(static parts => parts[0], StringComparer.Ordinal)
+                .Select(static parts => (parts[0], int.Parse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture))),
+        ];
+    }
+
     /// <summary>Why the launcher could not start <c>claude</c>, or null when it did.</summary>
     public string? TakeLaunchError(string id)
     {

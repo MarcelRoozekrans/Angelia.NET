@@ -45,6 +45,13 @@ internal static class AgentProgram
             return ConfigurationError;
         }
 
+        var paths = AgentPaths.FromEnvironment(Environment.GetEnvironmentVariable);
+        if (!paths.IsSuccess)
+        {
+            await Console.Error.WriteLineAsync($"The agent refuses to start. {paths.Error}").ConfigureAwait(false);
+            return ConfigurationError;
+        }
+
         // Empty: no appsettings.json from the current folder and no environment variables that change how the agent runs.
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.Logging.AddSimpleConsole(options =>
@@ -52,7 +59,7 @@ internal static class AgentProgram
             options.SingleLine = true;
             options.ColorBehavior = LoggerColorBehavior.Disabled;
         });
-        AddAgent(builder.Services, settings.Value, AgentPaths.FromEnvironment(Environment.GetEnvironmentVariable), ServerConnection.CreateHandler(settings.Value.Server));
+        AddAgent(builder.Services, settings.Value, paths.Value, ServerConnection.CreateHandler(settings.Value.Server));
         using var host = builder.Build();
         await host.RunAsync().ConfigureAwait(false);
         return 0;

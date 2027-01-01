@@ -73,7 +73,7 @@ public sealed class ServicesTests : IDisposable
     {
         var settings = _claude.Settings();
         var manager = new SessionManager(
-            settings, StandIn.Timings, new Tmux(_claude.Paths), new FolderTrust(_claude.Paths), new ClaudeSessionFile(_claude.Paths), NullLogger<SessionManager>.Instance);
+            settings, _claude.Paths, StandIn.Timings, new Tmux(_claude.Paths), new FolderTrust(_claude.Paths), new ClaudeSessionFile(_claude.Paths), NullLogger<SessionManager>.Instance);
         using var requests = new RequestService(_api, settings, manager, StandIn.Timings, NullLogger<RequestService>.Instance);
         using var reports = new ReportService(_api, settings, manager, StandIn.Timings, TimeProvider.System, NullLogger<ReportService>.Instance);
         await requests.StartAsync(_cts.Token);

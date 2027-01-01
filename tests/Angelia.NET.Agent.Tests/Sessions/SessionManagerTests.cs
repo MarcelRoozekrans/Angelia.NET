@@ -273,6 +273,64 @@ public sealed class SessionManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_stop_while_the_start_is_being_written_down_wins()
+    {
+        // Reading the session file holds the start up, until something is written in it.
+        _claude.Behave("""mkfifo "$files/sessions/$$.json"; exec sleep 600""");
+        var manager = Manager();
+        var start = Task.Run(() => manager.StartAsync(Request(_a1, goal: "x"), Ct), Ct);
+        var sessions = Path.Combine(_claude.Paths.ClaudeFolder, "sessions");
+        while (!Directory.EnumerateFiles(sessions).Any())
+        {
+            await Task.Delay(20, Ct);
+        }
+
+        await Task.Delay(500, Ct);
+        var stop = manager.StopAsync(_a1, Ct);
+        await Task.WhenAny(stop, Task.Delay(1000, Ct));
+        await using (var file = new FileStream(Directory.EnumerateFiles(sessions).Single(), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite, bufferSize: 0))
+        {
+            await file.WriteAsync("{}"u8.ToArray(), Ct);
+        }
+
+        await start;
+        await stop;
+
+        Assert.Equal("stopped", State(manager, _a1).Status);
+        Assert.Empty(StandIn.Processes(_a1));
+    }
+
+    [Fact]
+    public async Task A_stop_after_a_restart_does_not_signal_the_launcher()
+    {
+        _claude.Behave("trap '' TERM\n" + StandIn.Ready);
+        await Manager().StartAsync(Request(_a1, goal: "x"), Ct);
+        var restarted = Manager();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        await restarted.StopAsync(_a1, Ct);
+
+        // A launcher that is asked to end kills a claude that ignores that after 5 seconds, and the agent after 10.
+        Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(9), TimeSpan.FromSeconds(19));
+        Assert.Equal("stopped", State(restarted, _a1).Status);
+        Assert.Empty(StandIn.Processes(_a1));
+    }
+
+    [Fact]
+    public async Task A_session_gets_the_Claude_folder_of_this_run_of_the_agent_and_not_that_of_the_tmux_server()
+    {
+        await Manager(claudeConfigDir: "/first").StartAsync(Request(_a1, goal: "x"), Ct);
+        _claude.Tmux("set-environment", "-g", "CLAUDE_CONFIG_DIR", "/old");
+        await Manager(claudeConfigDir: "/second").StartAsync(Request(_a2, goal: "x"), Ct);
+        await Manager().StartAsync(Request(_a3, goal: "x"), Ct);
+
+        string[] Configured(string id) => [.. _claude.EnvironmentOf(id).Where(static v => v.StartsWith("CLAUDE_CONFIG_DIR=", StringComparison.Ordinal))];
+        Assert.Equal(["CLAUDE_CONFIG_DIR=/first"], Configured(_a1));
+        Assert.Equal(["CLAUDE_CONFIG_DIR=/second"], Configured(_a2));
+        Assert.Empty(Configured(_a3));
+    }
+
+    [Fact]
     public async Task A_session_gets_neither_the_worker_key_nor_the_tmux_of_the_agent()
     {
         Environment.SetEnvironmentVariable(AgentConfigFile.KeyVariable, "key-that-must-not-be-shown");
@@ -295,8 +353,9 @@ public sealed class SessionManagerTests : IDisposable
     private static SessionReport State(SessionManager manager, string id) =>
         Assert.Single(manager.Sessions, s => string.Equals(s.Id, id, StringComparison.Ordinal)).State;
 
-    private SessionManager Manager(SessionTimings? timings = null, int maxSessions = 5) => new(
+    private SessionManager Manager(SessionTimings? timings = null, int maxSessions = 5, string? claudeConfigDir = null) => new(
         _claude.Settings(maxSessions: maxSessions),
+        _claude.Paths with { ClaudeConfigDir = claudeConfigDir },
         timings ?? StandIn.Timings,
         new Tmux(_claude.Paths),
         new FolderTrust(_claude.Paths),
