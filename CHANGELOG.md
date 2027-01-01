@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.3](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.4.2...v0.4.3) (2027-01-01)
+
+
+### Features
+
+* keep session status right after a restart and stop finished sessions ([#76](https://github.com/MarcelRoozekrans/Angelia.NET/issues/76)) ([9919413](https://github.com/MarcelRoozekrans/Angelia.NET/commit/99194130223351e1b83f6ba25d8958e3d527ccc4)), refs [#64](https://github.com/MarcelRoozekrans/Angelia.NET/issues/64)
+* let the agent start and stop Claude Code sessions ([#74](https://github.com/MarcelRoozekrans/Angelia.NET/issues/74)) ([6a423e3](https://github.com/MarcelRoozekrans/Angelia.NET/commit/6a423e35c85491bdd4d2211bfcbb946102db804c)), refs [#63](https://github.com/MarcelRoozekrans/Angelia.NET/issues/63)
+* ship the worker agent with a release ([#77](https://github.com/MarcelRoozekrans/Angelia.NET/issues/77)) ([b57991e](https://github.com/MarcelRoozekrans/Angelia.NET/commit/b57991ef5a9e3bed249a639e9cebc17e90a73948)), refs [#65](https://github.com/MarcelRoozekrans/Angelia.NET/issues/65)
+
 ## [0.4.2](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.4.1...v0.4.2) (2026-12-31)
 
 
