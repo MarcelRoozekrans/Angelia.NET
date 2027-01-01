@@ -108,6 +108,11 @@ public sealed class WorktreeTests : IDisposable
     [InlineData("echo x > new && git add new && " + GitAs + "commit -q -m x && git switch -q -c done origin/main", true)]
     [InlineData("git switch -q -c done && echo x > new && git add new && " + GitAs + "commit -q -m x && " + GitAs + "commit -q --amend -m y && git checkout -q --detach origin/main", false)]
     [InlineData("git switch -q -c merged && echo x > new && git add new && " + GitAs + "commit -q -m x && git switch -q -c done origin/main && git branch -q -D merged", false)]
+    [InlineData("echo x > new && git add new && " + GitAs + "commit -q -m x && git branch done origin/main && " + GitAs + "rebase -q origin/main done", true)]
+    [InlineData("git branch done && " + GitAs + "commit-tree -p HEAD -m y HEAD^{tree} > up.log && echo x > new && git add new && " + GitAs + "commit -q -m x && " + GitAs + "rebase -q $(cat up.log) done", true)]
+    [InlineData("git switch -q -c done && echo x > new && git add new && " + GitAs + "commit -q -m x && up=$(" + GitAs + "commit-tree -p HEAD~ -m y HEAD~^{tree}) && " + GitAs + "rebase -q $up", false)]
+    [InlineData("git switch -q -c done && echo x > new && git add new && " + GitAs + "commit -q -m x && GIT_SEQUENCE_EDITOR='sed -i s/^pick/edit/' " + GitAs + "rebase -q -i --no-ff HEAD~", true)]
+    [InlineData("git -c protocol.file.allow=always submodule --quiet add \"$(git remote get-url origin)\" sub && " + GitAs + "commit -q -m x && git push -q origin HEAD:refs/heads/done", true)]
     [InlineData("git worktree lock .", true)]
     [InlineData("echo x > new && git add new && " + GitAs + "commit -q -m x && git switch -q -c merged && git switch -q -c done origin/main && git branch -q -D merged", false)]
     [InlineData("git worktree add -q --detach ignored.log", true)]
@@ -136,6 +141,29 @@ public sealed class WorktreeTests : IDisposable
 
         Assert.Equal("failed", State(manager, _a2).Status);
         Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(_claude.Claude)!, "work-failed")));
+    }
+
+    [Fact]
+    public async Task A_worktree_stays_when_git_keeps_no_log_and_the_log_of_the_agent_names_the_setting()
+    {
+        StandIn.Git(_claude.Folder, "config", "core.logAllRefUpdates", "false");
+        var manager = Manager();
+        await manager.StartAsync(Request(_a1), Ct);
+
+        await manager.StopAsync(_a1, Ct);
+
+        Assert.True(State(manager, _a1).WorktreeKept);
+        Assert.Contains(_log.Lines, l => l.Contains("core.logAllRefUpdates", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_folder_of_the_agent_is_private_when_the_first_start_makes_it()
+    {
+        Assert.False(Directory.Exists(_claude.Paths.State));
+
+        await Manager().StartAsync(Request(_a1), Ct);
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(_claude.Paths.State));
     }
 
     [Theory]

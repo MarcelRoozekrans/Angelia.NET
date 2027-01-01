@@ -188,7 +188,7 @@ A session that ended its task stays open until the hub stops it or the time-out 
 
 ## Remove it
 
-Stop your sessions first. Then look in `~/.local/state/angelia-agent/worktrees`: a folder there is the git worktree of a session with changes, or with a commit that is on no branch. Save what you want to keep, and remove each one from its clone with `git worktree remove --force <folder>`. Then:
+Stop your sessions first. Then look in `~/.local/state/angelia-agent/worktrees`: a folder there is the git worktree of a session with something in it that would be lost, such as changes or a commit that is on no branch, or one that git could not judge; the log of the agent says more. A folder that ends in `.removed` holds nothing. Save what you want to keep, and remove each other one from its clone with `git worktree remove --force --force <folder>`, which also takes a locked one. Then:
 
 ```sh
 systemctl --user disable --now angelia-agent

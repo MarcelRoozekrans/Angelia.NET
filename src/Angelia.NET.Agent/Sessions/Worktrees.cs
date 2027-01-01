@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text.RegularExpressions;
 using Angelia.NET.Agent.Configuration;
 using Microsoft.Extensions.Logging;
 using ZeroAlloc.Results;
@@ -11,7 +10,7 @@ namespace Angelia.NET.Agent.Sessions;
 /// touch the clone, so they cannot get in each other's way or in that of the user. A worktree is removed after its
 /// session when nothing in it would be lost, and stays otherwise. Only what is in the folder of the agent is ever removed.
 /// </summary>
-internal sealed partial class Worktrees(AgentPaths paths, SessionTimings timings, ILogger<Worktrees> logger)
+internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogger<Worktrees> logger)
 {
     /// <summary>
     /// The commit that a worktree started at. git keeps a ref below <c>refs/worktree</c> with the worktree itself, so it
@@ -247,7 +246,7 @@ internal sealed partial class Worktrees(AgentPaths paths, SessionTimings timings
             return Result<string, string>.Failure("There is already a worktree for a session with this id.");
         }
 
-        Directory.CreateDirectory(paths.Worktrees, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        paths.CreateWorktrees();
         await File.WriteAllTextAsync(path + HalfMadeSuffix, common, ct).ConfigureAwait(false);
         string? error = "git could not make a worktree of the folder '" + key + "'. The log of the agent on the machine has what it said.";
         try
@@ -380,7 +379,9 @@ internal sealed partial class Worktrees(AgentPaths paths, SessionTimings timings
         await AskAsync(id, path, ["rev-parse", "--show-toplevel"], ct).ConfigureAwait(false) is { } top
         && string.Equals(top, Native.RealPath(path), StringComparison.Ordinal)
         && await AskAsync(id, path, ["status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"], ct).ConfigureAwait(false) is ""
-        && !await HasSubmodulesAsync(id, path, ct).ConfigureAwait(false)
+        && !await HasAsync(id, path, "modules", ct).ConfigureAwait(false)
+        && !await HasAsync(id, path, "rebase-merge", ct).ConfigureAwait(false)
+        && !await HasAsync(id, path, "rebase-apply", ct).ConfigureAwait(false)
         && await EntryAsync(id, common, ct).ConfigureAwait(false) is { Length: > 0 } entry
         && !entry.Contains("\nlocked", StringComparison.Ordinal)
         && !await HasWorktreeInsideAsync(id, common, ct).ConfigureAwait(false)
@@ -392,20 +393,29 @@ internal sealed partial class Worktrees(AgentPaths paths, SessionTimings timings
     /// goes with the worktree. A commit that it gave up itself, by an amend, a rebase, a reset or by deleting its branch,
     /// does not count. Null when there is no such log.
     /// </summary>
-    private async Task<IReadOnlyList<string>?> CommitsAsync(string id, string path, CancellationToken ct) =>
-        await AskAsync(id, path, ["reflog", "show", "--format=%H %gs", "HEAD"], ct).ConfigureAwait(false) is { } log
-        && await RunAsync(id, path, ["reflog", "exists", "HEAD"], ct).ConfigureAwait(false) is not null
-            ? [.. LeftCommit().Matches(log).Where(static m => !m.Groups["next"].ValueSpan.SequenceEqual(m.Groups["commit"].ValueSpan)).Select(static m => m.Groups["commit"].Value).Prepend("HEAD").Distinct(StringComparer.Ordinal)]
-            : null;
+    private async Task<IReadOnlyList<string>?> CommitsAsync(string id, string path, CancellationToken ct)
+    {
+        if (await AskAsync(id, path, ["reflog", "show", "--format=%H %gs", "HEAD"], ct).ConfigureAwait(false) is not { } log)
+        {
+            return null;
+        }
 
-    /// <summary>What git logs for a checkout: it names the branch that is left, or the commit when there is no branch. A new branch at that commit takes it along.</summary>
-    [GeneratedRegex("^(?<next>[0-9a-f]+) checkout: moving from (?<commit>[0-9a-f]{40,64}) to ", RegexOptions.Multiline | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex LeftCommit();
+        if (await Git.ExecuteAsync(path, ["reflog", "exists", "HEAD"], ct).ConfigureAwait(false) is not { Code: 0 })
+        {
+            AgentLog.WorktreeWithoutLog(logger, id);
+            return null;
+        }
 
-    /// <summary>Whether submodules were checked out in the worktree. They can hold commits of their own, and git then refuses to remove it.</summary>
-    private async Task<bool> HasSubmodulesAsync(string id, string path, CancellationToken ct) =>
-        await AskAsync(id, path, ["rev-parse", "--path-format=absolute", "--git-path", "modules"], ct).ConfigureAwait(false) is not { } modules
-        || Directory.Exists(modules);
+        return [.. HeadLog.LeftCommits(log).Prepend("HEAD").Distinct(StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// Whether git keeps this folder for the worktree. <c>modules</c> is there when submodules were checked out, which can
+    /// hold commits of their own, and the others while a rebase is not finished, which knows commits that nothing else names.
+    /// </summary>
+    private async Task<bool> HasAsync(string id, string path, string name, CancellationToken ct) =>
+        await AskAsync(id, path, ["rev-parse", "--path-format=absolute", "--git-path", name], ct).ConfigureAwait(false) is not { } folder
+        || Directory.Exists(folder);
 
     /// <summary>Whether the session made a worktree inside its own. In an ignored folder nothing else would show that.</summary>
     private async Task<bool> HasWorktreeInsideAsync(string id, string common, CancellationToken ct) =>

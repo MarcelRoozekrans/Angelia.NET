@@ -23,6 +23,17 @@ internal sealed record AgentPaths(string State, string ClaudeFolder, string Clau
     /// <summary>The folder with the git worktree of each session, apart from every clone.</summary>
     public string Worktrees => Path.Combine(State, "worktrees");
 
+    /// <summary>Makes the agent's own folder, which only its user may enter.</summary>
+    public void CreateState() => CreatePrivate(State);
+
+    /// <summary>Makes the agent's own folder and the one for the worktrees in it.</summary>
+    public void CreateWorktrees()
+    {
+        // First, because a folder that is only made on the way gets the default mode.
+        CreateState();
+        CreatePrivate(Worktrees);
+    }
+
     /// <summary>The paths for this environment, or why the agent cannot work with them.</summary>
     public static Result<AgentPaths, string> FromEnvironment(Func<string, string?> environment)
     {
@@ -42,4 +53,7 @@ internal sealed record AgentPaths(string State, string ClaudeFolder, string Clau
                 CultureInfo.InvariantCulture,
                 $"The path of its tmux socket, {paths.TmuxSocket}, is {length} bytes long, and a socket takes at most {MaxSocketPath}. Set XDG_STATE_HOME to a shorter folder."));
     }
+
+    private static void CreatePrivate(string folder) =>
+        Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 }

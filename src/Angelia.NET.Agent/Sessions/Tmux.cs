@@ -100,7 +100,7 @@ internal sealed class Tmux(AgentPaths paths)
 
     private string Write(string id, LaunchFile launch)
     {
-        Directory.CreateDirectory(paths.State, OwnerOnly | UnixFileMode.UserExecute);
+        paths.CreateState();
         var path = PathOf(id);
         var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write, UnixCreateMode = OwnerOnly };
         using var stream = new FileStream(path, options);
