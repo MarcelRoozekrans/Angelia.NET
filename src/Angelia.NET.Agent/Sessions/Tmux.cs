@@ -47,7 +47,14 @@ internal sealed class Tmux(AgentPaths paths)
     /// </summary>
     public async Task<IReadOnlyList<(string Id, int Pid)>> ListAsync(CancellationToken ct)
     {
-        var (code, output, error) = await RunAsync(["list-panes", "-a", "-F", "#{session_name} #{pane_pid}"], ct).ConfigureAwait(false);
+        string[] question = ["list-panes", "-a", "-F", "#{session_name} #{pane_pid}"];
+        var (code, output, error) = await RunAsync(question, ct).ConfigureAwait(false);
+        for (var again = 0; again < 3 && code != 0 && error.Contains("server exited unexpectedly", StringComparison.Ordinal); again++)
+        {
+            // It ended while it was asked. That says nothing about its sessions, and the next answer does.
+            (code, output, error) = await RunAsync(question, ct).ConfigureAwait(false);
+        }
+
         if (code != 0)
         {
             // A server whose last session just ended is still there for a moment, and then has no current target. Anything

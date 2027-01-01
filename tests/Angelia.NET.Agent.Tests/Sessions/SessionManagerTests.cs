@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Sockets;
 using Angelia.NET.Agent.Configuration;
 using Angelia.NET.Agent.Server;
 using Angelia.NET.Agent.Sessions;
@@ -335,6 +336,23 @@ public sealed class SessionManagerTests : IDisposable
         await manager.StopAsync(_a1, Ct);
 
         Assert.Equal("stopped", State(manager, _a1).Status);
+    }
+
+    [Fact]
+    public async Task A_tmux_server_that_ends_while_it_is_asked_is_asked_again()
+    {
+        _claude.Paths.CreateState();
+        using var server = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        server.Bind(new UnixDomainSocketEndPoint(_claude.Paths.TmuxSocket));
+        server.Listen();
+        var taken = Manager().TakeOverAsync(Ct);
+
+        using (await server.AcceptAsync(Ct))
+        {
+            File.Delete(_claude.Paths.TmuxSocket);
+        }
+
+        Assert.Empty(await taken);
     }
 
     [Fact]

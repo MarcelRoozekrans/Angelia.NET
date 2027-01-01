@@ -221,7 +221,7 @@ internal sealed class StandIn : IDisposable
     /// <summary>Runs a tmux command on the server of the agent and returns its output.</summary>
     public string Tmux(params string[] arguments)
     {
-        var start = new System.Diagnostics.ProcessStartInfo("tmux", ["-S", Paths.TmuxSocket, .. arguments])
+        var start = new System.Diagnostics.ProcessStartInfo("tmux", ["-S", Paths.TmuxSocket, "-f", "/dev/null", .. arguments])
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
