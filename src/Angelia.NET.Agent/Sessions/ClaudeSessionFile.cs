@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using Angelia.NET.Agent.Configuration;
 
 namespace Angelia.NET.Agent.Sessions;
 
@@ -8,16 +7,21 @@ namespace Angelia.NET.Agent.Sessions;
 /// The file that Claude Code keeps for each interactive session that got past its start dialogs. It is not documented,
 /// so the agent takes only two things from it: that it is there, and the Remote Control link when it can be read.
 /// </summary>
-internal sealed class ClaudeSessionFile(AgentPaths paths)
+internal static class ClaudeSessionFile
 {
-    public bool Exists(int pid) => File.Exists(PathOf(pid));
+    public static bool Exists(ClaudeProcess? claude) => claude is not null && File.Exists(PathOf(claude));
 
     /// <summary>The Remote Control link of the session, or null when it has none or it cannot be read.</summary>
-    public string? Link(int pid)
+    public static string? Link(ClaudeProcess? claude)
     {
+        if (claude is null)
+        {
+            return null;
+        }
+
         try
         {
-            using var file = JsonDocument.Parse(File.ReadAllBytes(PathOf(pid)));
+            using var file = JsonDocument.Parse(File.ReadAllBytes(PathOf(claude)));
             return file.RootElement.ValueKind == JsonValueKind.Object
                 && file.RootElement.TryGetProperty("bridgeSessionId", out var value)
                 && value.ValueKind == JsonValueKind.String
@@ -33,6 +37,6 @@ internal sealed class ClaudeSessionFile(AgentPaths paths)
         }
     }
 
-    private string PathOf(int pid) =>
-        Path.Combine(paths.ClaudeFolder, "sessions", string.Create(CultureInfo.InvariantCulture, $"{pid}.json"));
+    private static string PathOf(ClaudeProcess claude) =>
+        Path.Combine(claude.Folder, "sessions", string.Create(CultureInfo.InvariantCulture, $"{claude.Pid}.json"));
 }

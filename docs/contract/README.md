@@ -34,6 +34,6 @@ The agent on a machine calls these with its worker key, for its own machine only
 
 | Endpoint | Description |
 | --- | --- |
-| `POST /workers/{machine}/heartbeat` | Report that the agent on the machine is there, with the keys of its folders and its maximum number of sessions. A machine is offline after three intervals without a report. |
+| `POST /workers/{machine}/heartbeat` | Report that the agent on the machine is there, with the keys of its folders and its maximum number of sessions. A machine is offline after three intervals without a report. The answer lists its sessions that were last reported as running, and how long ago each posted its result. |
 | `POST /workers/{machine}/requests` | Take the open requests for the machine: sessions to start and sessions to stop. Each request is handed out once. Waits up to timeout_seconds, from 0 to 50, when there is none. |
 | `POST /workers/{machine}/sessions/{id}` | Report the status of a session on the machine, its Remote Control link and why it failed. The last report counts. |

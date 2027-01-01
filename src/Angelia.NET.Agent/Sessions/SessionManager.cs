@@ -11,7 +11,7 @@ namespace Angelia.NET.Agent.Sessions;
 /// the config is the boundary of this machine and not the server.
 /// </summary>
 internal sealed class SessionManager(
-    AgentSettings settings, AgentPaths paths, SessionTimings timings, Tmux tmux, FolderTrust trust, ClaudeSessionFile files, ILogger<SessionManager> logger)
+    AgentSettings settings, AgentPaths paths, SessionTimings timings, Tmux tmux, FolderTrust trust, ILogger<SessionManager> logger)
 {
     private const int MaxIdLength = 64;
 
@@ -46,7 +46,7 @@ internal sealed class SessionManager(
     /// Waits until a session whose process is there is ready, and ends it when it does not get that far. The end of a
     /// start is written under the gate, as a stop is, so a session that was stopped is never said to run.
     /// </summary>
-    private async Task FinishStartAsync(AgentSession session, string? error, CancellationToken ct)
+    public async Task FinishStartAsync(AgentSession session, string? error, CancellationToken ct)
     {
         // A session without a process failed or was stopped before it had one.
         if (error is null && session.Pid != 0)
@@ -65,7 +65,7 @@ internal sealed class SessionManager(
 
             if (error is null)
             {
-                session.State = new SessionReport(SessionStatus.Running, files.Link(tmux.ClaudePid(session.Id)));
+                session.State = new SessionReport(SessionStatus.Running, ClaudeSessionFile.Link(tmux.Claude(session.Id)));
                 AgentLog.SessionStarted(logger, session.Id);
                 return;
             }
@@ -82,6 +82,100 @@ internal sealed class SessionManager(
         finally
         {
             session.Gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Finds the sessions that an earlier run of the agent left in tmux. Returns those that were still starting, for
+    /// <see cref="FinishStartAsync"/>.
+    /// </summary>
+    public async Task<IReadOnlyList<AgentSession>> TakeOverAsync(CancellationToken ct)
+    {
+        var starting = new List<AgentSession>();
+        foreach (var (id, pid) in await tmux.ListAsync(ct).ConfigureAwait(false))
+        {
+            if (!IsId(id) || !SessionProcesses.IsAlive(pid, id))
+            {
+                continue;
+            }
+
+            var session = new AgentSession(id) { Pid = pid };
+            if (!_sessions.TryAdd(id, session))
+            {
+                continue;
+            }
+
+            if (ClaudeSessionFile.Exists(tmux.Claude(id)))
+            {
+                session.State = new SessionReport(SessionStatus.Running, ClaudeSessionFile.Link(tmux.Claude(id)));
+            }
+            else
+            {
+                starting.Add(session);
+            }
+
+            AgentLog.SessionTakenOver(logger, id);
+        }
+
+        return starting;
+    }
+
+    /// <summary>
+    /// Brings the state of a running session up to date. True when its process has ended, so that a stop can clean up
+    /// what it left behind.
+    /// </summary>
+    public bool Refresh(AgentSession session)
+    {
+        if (!session.Gate.Wait(0, CancellationToken.None))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (session.Stopping || !string.Equals(session.State.Status, SessionStatus.Running, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            if (!SessionProcesses.IsAlive(session.Pid, session.Id))
+            {
+                return true;
+            }
+
+            // The link comes a little after the start, and a file that cannot be read for once does not take it away.
+            if (ClaudeSessionFile.Link(tmux.Claude(session.Id)) is { } link)
+            {
+                session.State = session.State with { Link = link };
+            }
+
+            return false;
+        }
+        finally
+        {
+            session.Gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Which of the sessions that the server takes for running must be stopped: the ones that are gone from this machine,
+    /// for example after a reboot, and the ones whose result was posted longer ago than the time-out.
+    /// One that is being stopped is left to that, because a stop can take longer than the time between two heartbeats.
+    /// </summary>
+    public IEnumerable<string> ToStop(IReadOnlyList<RunningSession> running)
+    {
+        foreach (var session in running)
+        {
+            if (!_sessions.TryGetValue(session.Id, out var known))
+            {
+                AgentLog.SessionGone(logger, session.Id);
+                yield return session.Id;
+            }
+            else if (!known.Stopping && session.ResultAgeSeconds is { } age && age >= settings.ResultTimeout.TotalSeconds)
+            {
+                AgentLog.SessionTimedOut(logger, session.Id);
+                yield return session.Id;
+            }
         }
     }
 
@@ -236,7 +330,7 @@ internal sealed class SessionManager(
 
         var arguments = ClaudeCommand.Arguments(request, settings.PermissionMode);
         return arguments.IsSuccess
-            ? Result<LaunchFile, string>.Success(new LaunchFile(settings.Claude, folder, arguments.Value, paths.ClaudeConfigDir))
+            ? Result<LaunchFile, string>.Success(new LaunchFile(settings.Claude, folder, arguments.Value, paths.ClaudeConfigDir, paths.ClaudeFolder))
             : Result<LaunchFile, string>.Failure(arguments.Error);
     }
 
@@ -255,7 +349,7 @@ internal sealed class SessionManager(
                     : "The session ended while it started. Check on the machine that claude is installed and signed in.";
             }
 
-            if (files.Exists(tmux.ClaudePid(session.Id)))
+            if (ClaudeSessionFile.Exists(tmux.Claude(session.Id)))
             {
                 return null;
             }

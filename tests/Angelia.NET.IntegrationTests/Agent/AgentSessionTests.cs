@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using Angelia.NET.Agent;
 using Angelia.NET.Agent.Tests.Sessions;
 using Microsoft.Extensions.Hosting;
+using ModelContextProtocol.Client;
 using Xunit;
 
 namespace Angelia.NET.IntegrationTests.Agent;
@@ -48,14 +49,51 @@ public sealed class AgentSessionTests(AngeliaFactory factory) : IClassFixture<An
         await agent.StopAsync(_cts.Token);
     }
 
+    [Fact]
+    public async Task A_session_outlives_the_agent_and_is_stopped_after_its_result_timed_out()
+    {
+        await using var hub = await factory.ConnectHubAsync("user-2", _cts.Token);
+        string id;
+        string channel;
+        using (var first = BuildAgent())
+        {
+            await first.StartAsync(_cts.Token);
+            await Task.Delay(TimeSpan.FromSeconds(1), _cts.Token);
+            var spawned = await hub.CallJsonAsync("spawn_session", Arguments(("goal", "x")), _cts.Token);
+            id = spawned.GetProperty("id").GetString()!;
+            channel = spawned.GetProperty("channel").GetString()!;
+            await first.StopAsync(_cts.Token);
+        }
+
+        using var second = BuildAgent(TimeSpan.FromSeconds(3));
+        await second.StartAsync(_cts.Token);
+        await Task.Delay(TimeSpan.FromSeconds(4), _cts.Token);
+        Assert.Equal("running", await StatusAsync(hub, id));
+
+        await hub.PostAsync(channel, "worker", "Result: done", _cts.Token);
+        Assert.Equal("running", await StatusAsync(hub, id));
+        while (!string.Equals(await StatusAsync(hub, id), "stopped", StringComparison.Ordinal))
+        {
+            await Task.Delay(100, _cts.Token);
+        }
+
+        Assert.Empty(StandIn.Processes(id));
+        await second.StopAsync(_cts.Token);
+    }
+
+    private async Task<string?> StatusAsync(McpClient hub, string id) =>
+        (await hub.CallJsonAsync("list_sessions", new(StringComparer.Ordinal), _cts.Token)).GetProperty("sessions").EnumerateArray()
+            .Single(s => string.Equals(s.GetProperty("id").GetString(), id, StringComparison.Ordinal)).GetProperty("status").GetString();
+
     private static Dictionary<string, object?> Arguments((string Name, string Value) task) =>
         new(StringComparer.Ordinal) { ["machine"] = AngeliaFactory.Machine, ["folder"] = "app", [task.Name] = task.Value };
 
-    private IHost BuildAgent()
+    private IHost BuildAgent(TimeSpan? resultTimeout = null)
     {
+        var settings = _claude.Settings(new Uri("http://localhost"), AngeliaFactory.Machine, factory.WorkerKey);
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         AgentProgram.AddAgent(
-            builder.Services, _claude.Settings(new Uri("http://localhost"), AngeliaFactory.Machine, factory.WorkerKey), _claude.Paths, factory.Server.CreateHandler());
+            builder.Services, settings with { ResultTimeout = resultTimeout ?? settings.ResultTimeout }, _claude.Paths, factory.Server.CreateHandler());
         return builder.Build();
     }
 }

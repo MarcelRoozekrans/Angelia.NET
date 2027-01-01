@@ -17,6 +17,18 @@ internal static partial class AgentLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Session {Id} runs")]
     public static partial void SessionStarted(ILogger logger, string id);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Session {Id} was there before the agent started, and is taken over")]
+    public static partial void SessionTakenOver(ILogger logger, string id);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Session {Id} is no longer on this machine")]
+    public static partial void SessionGone(ILogger logger, string id);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Session {Id} posted its result longer ago than the time-out, and is being stopped")]
+    public static partial void SessionTimedOut(ILogger logger, string id);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The server refuses the report of session {Id}, and it is not sent again: {Problem}")]
+    public static partial void ReportRefused(ILogger logger, string id, string problem);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Session {Id} failed: {Error}")]
     public static partial void SessionFailed(ILogger logger, string id, string error);
 

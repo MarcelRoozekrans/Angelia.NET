@@ -314,6 +314,31 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task A_heartbeat_answers_with_the_running_sessions_of_the_machine_and_the_age_of_each_result()
+    {
+        await _agent.BeatAsync(Ct);
+        await ExecuteAsync("""
+            INSERT INTO sessions (id, owner_sub, machine, folder, name, prompt, channel, status, started_at, spawn_fetched_at) VALUES
+              ('a-done', 'user-1', 'machine-one', 'app', 'a', 'x', 'session-a-done', 'running', now(), now()),
+              ('b-busy', 'user-2', 'machine-one', 'app', 'b', 'x', 'session-b-busy', 'running', now(), now()),
+              ('c-ended', 'user-1', 'machine-one', 'app', 'c', 'x', 'session-c-ended', 'stopped', now(), now()),
+              ('d-new', 'user-1', 'machine-one', 'app', 'd', 'x', 'session-d-new', 'starting', now(), now()),
+              ('e-other', 'user-1', 'machine-two', 'app', 'e', 'x', 'session-e-other', 'running', now(), now());
+            INSERT INTO messages (channel, sender, body, posted_at) VALUES
+              ('session-a-done', 's', 'Result: failed', now() - interval '3 hours'),
+              ('session-a-done', 's', 'Result: done', now() - interval '2 hours'),
+              ('session-a-done', 's', 'thanks', now()),
+              ('session-b-busy', 's', 'Waiting: which one?', now())
+            """);
+
+        var sessions = (await _agent.BeatAsync(Ct)).GetProperty("sessions").EnumerateArray().ToArray();
+
+        Assert.Equal("a-done,b-busy", string.Join(',', sessions.Select(s => s.GetProperty("id").GetString())));
+        Assert.InRange(sessions[0].GetProperty("result_age_seconds").GetInt64(), 7200, 7260);
+        Assert.Equal(JsonValueKind.Null, sessions[1].GetProperty("result_age_seconds").ValueKind);
+    }
+
+    [Fact]
     public async Task A_request_is_handed_out_once_also_to_two_fetches_and_after_a_restart()
     {
         await _agent.BeatAsync(Ct);

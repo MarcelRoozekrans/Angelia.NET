@@ -19,7 +19,7 @@ public sealed class WorkerKeyTests(AngeliaFactory factory) : IClassFixture<Angel
         using var unknown = await http.PostWorkerAsync("machine-three", "heartbeat", WorkerRequests.Heartbeat, factory.OtherWorkerKey);
         using var otherCase = await http.PostWorkerAsync(AngeliaFactory.OtherMachine.ToUpperInvariant(), "heartbeat", WorkerRequests.Heartbeat, factory.OtherWorkerKey);
 
-        Assert.Equal(HttpStatusCode.NoContent, own.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, own.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, other.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, unknown.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, otherCase.StatusCode);
@@ -99,7 +99,7 @@ public sealed class WorkerKeyTests(AngeliaFactory factory) : IClassFixture<Angel
         using var onMcp = await http.SendInitializeAsync("/mcp", factory.WorkerKey);
 
         Assert.Equal(
-            [HttpStatusCode.NoContent, HttpStatusCode.Forbidden, HttpStatusCode.BadRequest, HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized],
+            [HttpStatusCode.OK, HttpStatusCode.Forbidden, HttpStatusCode.BadRequest, HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized],
             new[] { accepted, otherMachine, badBody, wrong, onMcp }.Select(r => r.StatusCode));
         foreach (var response in new[] { accepted, otherMachine, badBody, wrong, onMcp })
         {

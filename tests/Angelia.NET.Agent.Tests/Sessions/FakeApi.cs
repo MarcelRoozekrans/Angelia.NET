@@ -9,6 +9,8 @@ namespace Angelia.NET.Agent.Tests.Sessions;
 /// <summary>A server that hands out what a test gives it and answers each report as the test says.</summary>
 internal sealed class FakeApi : IWorkerApi
 {
+    private int _heartbeats;
+
     public ConcurrentQueue<FetchResponse?> Requests { get; } = new();
 
     public ConcurrentQueue<(string Id, SessionReport Report)> Reports { get; } = new();
@@ -16,8 +18,18 @@ internal sealed class FakeApi : IWorkerApi
     /// <summary>The status that the next reports get. Without one a report is fine.</summary>
     public ConcurrentQueue<HttpStatusCode> Answers { get; } = new();
 
-    public Task<UnitResult<HttpError>> HeartbeatAsync(string machine, HeartbeatRequest body, CancellationToken ct) =>
-        Task.FromResult(UnitResult<HttpError>.Success());
+    /// <summary>The sessions that the server takes for running.</summary>
+    public IReadOnlyList<RunningSession> Running { get; set; } = [];
+
+    /// <summary>How many heartbeats came in. The agent is done with the answer to one before it sends the next.</summary>
+    public int Heartbeats => Volatile.Read(ref _heartbeats);
+
+    public Task<Result<HeartbeatResponse, HttpError>> HeartbeatAsync(string machine, HeartbeatRequest body, CancellationToken ct)
+    {
+        var running = Running;
+        Interlocked.Increment(ref _heartbeats);
+        return Task.FromResult(Result<HeartbeatResponse, HttpError>.Success(new HeartbeatResponse(running)));
+    }
 
     /// <summary>A null in the queue is a failed call.</summary>
     public async Task<Result<FetchResponse, HttpError>> FetchAsync(string machine, FetchRequest body, CancellationToken ct)

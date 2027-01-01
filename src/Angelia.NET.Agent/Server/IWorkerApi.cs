@@ -9,7 +9,7 @@ namespace Angelia.NET.Agent.Server;
 internal interface IWorkerApi
 {
     [Post("/workers/{machine}/heartbeat")]
-    Task<UnitResult<HttpError>> HeartbeatAsync(string machine, [Body] HeartbeatRequest body, CancellationToken ct);
+    Task<Result<HeartbeatResponse, HttpError>> HeartbeatAsync(string machine, [Body] HeartbeatRequest body, CancellationToken ct);
 
     [Post("/workers/{machine}/requests")]
     Task<Result<FetchResponse, HttpError>> FetchAsync(string machine, [Body] FetchRequest body, CancellationToken ct);
