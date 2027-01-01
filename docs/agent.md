@@ -25,7 +25,7 @@ The server must be at least the version of the agent. Upgrade the server before 
 
 ```sh
 mkdir -p ~/.config/angelia-agent
-(umask 077; openssl rand -hex 32 | tr -d '\n' > ~/.config/angelia-agent/worker.key)
+(umask 077; rm -f ~/.config/angelia-agent/worker.key; openssl rand -hex 32 | tr -d '\n' > ~/.config/angelia-agent/worker.key)
 sha256sum < ~/.config/angelia-agent/worker.key | cut -d ' ' -f 1
 ```
 
@@ -42,9 +42,9 @@ sha256sum < ~/.config/angelia-agent/worker.key | cut -d ' ' -f 1
 ```sh
 cd "$(mktemp -d)"
 base=https://github.com/MarcelRoozekrans/Angelia.NET/releases/download/v<version>
-curl -fLO "$base/Angelia.NET.Agent-linux-x64" -fLO "$base/Angelia.NET.Agent-linux-x64.sha256"
-sha256sum --check Angelia.NET.Agent-linux-x64.sha256
-install -D -m 755 Angelia.NET.Agent-linux-x64 ~/.local/bin/angelia-agent
+curl -fLO "$base/Angelia.NET.Agent-linux-x64" -fLO "$base/Angelia.NET.Agent-linux-x64.sha256" &&
+  sha256sum --check Angelia.NET.Agent-linux-x64.sha256 &&
+  install -D -m 755 Angelia.NET.Agent-linux-x64 ~/.local/bin/angelia-agent
 ```
 
 **4. Write the config**, `~/.config/angelia-agent/config.json`:
@@ -63,7 +63,7 @@ install -D -m 755 Angelia.NET.Agent-linux-x64 ~/.local/bin/angelia-agent
 }
 ```
 
-**5. Add the service**, `~/.config/systemd/user/angelia-agent.service`:
+**5. Add the service**, `~/.config/systemd/user/angelia-agent.service`, after `mkdir -p ~/.config/systemd/user`:
 
 ```ini
 [Unit]

@@ -203,9 +203,25 @@ jobs:
           file "release/$ASSET" | grep -q 'ELF 64-bit'
           test "$("release/$ASSET" --version)" = "$VERSION"
 
-      # Without --clobber this fails when the release has the file already, so a published binary is
-      # never replaced.
+      # A published binary is never replaced. When a run stopped between the two files, the next one
+      # adds the checksum of the binary that is in the release, not of the one it just built.
       - name: Attach it to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "$TAG" "release/$ASSET" "release/$ASSET.sha256" --repo "$GITHUB_REPOSITORY"
+        run: |
+          has() { grep -Fxq "$1" assets.txt; }
+          get() { gh release download "$TAG" --pattern "$1" --dir release --clobber --repo "$GITHUB_REPOSITORY"; }
+          put() { gh release upload "$TAG" "release/$1" --repo "$GITHUB_REPOSITORY"; }
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > assets.txt
+          if has "$ASSET"; then
+            get "$ASSET"
+            (cd release && sha256sum "$ASSET" > "$ASSET.sha256")
+          else
+            put "$ASSET"
+          fi
+          if has "$ASSET.sha256"; then
+            get "$ASSET.sha256"
+            (cd release && sha256sum --check "$ASSET.sha256") || { echo "::error::The checksum in the release is not that of its binary." >&2; exit 1; }
+          else
+            put "$ASSET.sha256"
+          fi
