@@ -83,7 +83,7 @@ public sealed class SessionManagerTests : IDisposable
         Assert.Equal("The task from the hub:\n\n" + text, prompt[13]);
         Assert.StartsWith("--remote-control=", prompt[0], StringComparison.Ordinal);
         Assert.StartsWith("--name=", prompt[1], StringComparison.Ordinal);
-        Assert.Empty(Directory.EnumerateFileSystemEntries(_claude.Folder));
+        Assert.Equal("", StandIn.Git(_claude.Folder, "status", "--porcelain"));
         Assert.Empty(Directory.EnumerateFiles(_claude.Paths.State, "*.launch"));
     }
 

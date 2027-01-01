@@ -9,18 +9,25 @@ namespace Angelia.NET.Agent.Tests.Sessions;
 
 /// <summary>
 /// A stand-in for the <c>claude</c> command and its files. It records its arguments, folder and environment, and makes
-/// a session file as Claude Code does. The paths have a space, so a missing quote would show.
+/// a session file as Claude Code does. The folder that it offers is a real git clone with a remote of its own. The paths
+/// have a space, so a missing quote would show.
 /// </summary>
 [SupportedOSPlatform("linux")]
 internal sealed class StandIn : IDisposable
 {
-    public static readonly SessionTimings Timings = new(TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100));
+    public static readonly SessionTimings Timings = new(TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(10));
 
     private readonly string _root = Directory.CreateTempSubdirectory("angelia agent ").FullName;
 
     public StandIn()
     {
-        Folder = Directory.CreateDirectory(Path.Combine(_root, "work")).FullName;
+        Plain = Directory.CreateDirectory(Path.Combine(_root, "plain")).FullName;
+        Origin = Path.Combine(_root, "origin.git");
+        Folder = Path.Combine(_root, "work");
+        Git(_root, "init", "--quiet", "--bare", "--initial-branch=main", Origin);
+        Git(_root, "clone", "--quiet", Origin, Folder);
+        Commit("first");
+        Git(Folder, "push", "--quiet", "origin", "main");
         Claude = Path.Combine(_root, "claude");
         Directory.CreateDirectory(Path.Combine(_root, "claude-files", "sessions"));
         Paths = new AgentPaths(
@@ -41,7 +48,14 @@ internal sealed class StandIn : IDisposable
     /// <summary>An id of its own: a stop ends every process on the machine with that id, also one of a test that runs next to it.</summary>
     public static string NewId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
 
+    /// <summary>The folder with the key <c>app</c>: a clone of <see cref="Origin"/>.</summary>
     public string Folder { get; }
+
+    /// <summary>The bare repository that is the remote of <see cref="Folder"/>. Its default branch is <c>main</c>.</summary>
+    public string Origin { get; }
+
+    /// <summary>A folder that is not in a git repository.</summary>
+    public string Plain { get; }
 
     public string Claude { get; }
 
@@ -70,6 +84,34 @@ internal sealed class StandIn : IDisposable
             {script}
             """);
         File.SetUnixFileMode(Claude, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    /// <summary>Runs git, apart from the configuration of whoever runs the tests, and returns its output.</summary>
+    public static string Git(string folder, params string[] arguments)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", .. arguments])
+        {
+            UseShellExecute = false,
+            WorkingDirectory = folder,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        start.Environment["GIT_CONFIG_GLOBAL"] = "/dev/null";
+        using var process = System.Diagnostics.Process.Start(start)!;
+        var error = process.StandardError.ReadToEndAsync();
+        var output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        return process.ExitCode == 0
+            ? output.TrimEnd('\n')
+            : throw new InvalidOperationException($"git {string.Join(' ', arguments)} failed: {error.GetAwaiter().GetResult()}");
+    }
+
+    /// <summary>Commits a file to the branch that <see cref="Folder"/> is on.</summary>
+    public void Commit(string name)
+    {
+        File.WriteAllText(Path.Combine(Folder, name), name);
+        Git(Folder, "add", name);
+        Git(Folder, "commit", "--quiet", "--message", name);
     }
 
     public void Release() => File.WriteAllText(Path.Combine(_root, "released"), "");
