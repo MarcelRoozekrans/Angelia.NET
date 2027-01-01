@@ -35,6 +35,12 @@ internal static partial class AgentLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Session {Id} is stopped")]
     public static partial void SessionStopped(ILogger logger, string id);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The worktree of session {Id} stays, because it has changes or a commit that is on no branch, or because that is not certain: {Path}")]
+    public static partial void WorktreeKept(ILogger logger, string id, string path);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Session {Id}: git {Command} failed: {Error}")]
+    public static partial void GitFailed(ILogger logger, string id, string command, string error);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "Session {Id} has a process that cannot be ended")]
     public static partial void SessionNotStopped(ILogger logger, string id);
 

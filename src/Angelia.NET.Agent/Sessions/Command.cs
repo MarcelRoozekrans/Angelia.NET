@@ -1,14 +1,21 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text;
 using Angelia.NET.Agent.Configuration;
 
 namespace Angelia.NET.Agent.Sessions;
 
-/// <summary>Runs a command that only tells something, without a shell and without anyone to answer it.</summary>
+/// <summary>Runs a command to its end, without a shell and without anyone to answer it.</summary>
 internal static class Command
 {
     /// <summary>
-    /// Runs <paramref name="file"/> in <paramref name="folder"/> and returns its exit code and its output, or null when it
+    /// How long what a command wrote is waited for once it has ended. A process that it left behind, such as a shared
+    /// connection of ssh or something that a git hook started, can keep its output open.
+    /// </summary>
+    private static readonly TimeSpan Rest = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Runs <paramref name="file"/> in <paramref name="folder"/> and returns how it ended, or null when it
     /// cannot be started. When <paramref name="ct"/> is cancelled the command is killed, with every process below it.
     /// </summary>
     /// <param name="file">The command: a full path, or a name on the PATH.</param>
@@ -16,7 +23,7 @@ internal static class Command
     /// <param name="folder">The folder to run in.</param>
     /// <param name="environment">What differs from the environment of the agent; null takes a variable away.</param>
     /// <param name="ct">Ends the command.</param>
-    public static async Task<(int Code, string Output)?> RunAsync(
+    public static async Task<CommandResult?> RunAsync(
         string file, IReadOnlyList<string> arguments, string folder, IReadOnlyDictionary<string, string?> environment, CancellationToken ct)
     {
         var start = new ProcessStartInfo(file, arguments)
@@ -57,10 +64,12 @@ internal static class Command
             try
             {
                 process.StandardInput.Close();
-                _ = DrainAsync(process.StandardError);
-                var output = await process.StandardOutput.ReadToEndAsync(ct).ConfigureAwait(false);
+                var output = new StringBuilder();
+                var error = new StringBuilder();
+                var read = Task.WhenAll(ReadAsync(process.StandardOutput, output), ReadAsync(process.StandardError, error));
                 await process.WaitForExitAsync(ct).ConfigureAwait(false);
-                return (process.ExitCode, output);
+                await Task.WhenAny(read, Task.Delay(Rest, ct)).ConfigureAwait(false);
+                return new CommandResult(process.ExitCode, Text(output), Text(error));
             }
             finally
             {
@@ -72,22 +81,30 @@ internal static class Command
         }
     }
 
-    /// <summary>
-    /// Reads what the command says about errors, so that it does not block on it. Nobody waits for the end: a process that
-    /// stays behind, such as a shared connection of ssh, can keep it open.
-    /// </summary>
-    private static async Task DrainAsync(StreamReader error)
+    private static string Text(StringBuilder text)
+    {
+        lock (text)
+        {
+            return text.ToString();
+        }
+    }
+
+    private static async Task ReadAsync(StreamReader stream, StringBuilder text)
     {
         try
         {
-            var buffer = new char[1024];
-            while (await error.ReadAsync(buffer).ConfigureAwait(false) > 0)
+            var buffer = new char[4096];
+            while (await stream.ReadAsync(buffer).ConfigureAwait(false) is > 0 and var count)
             {
+                lock (text)
+                {
+                    text.Append(buffer, 0, count);
+                }
             }
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException)
         {
-            // The command has ended, and its streams with it.
+            // The command has ended or was killed, and its streams with it.
         }
     }
 }

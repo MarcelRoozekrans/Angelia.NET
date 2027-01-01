@@ -166,6 +166,21 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task A_worktree_that_stays_is_in_the_list_and_an_agent_that_does_not_know_worktrees_still_reports()
+    {
+        await _agent.StartAsync(Ct);
+        var id = (await _hub.CallJsonAsync("spawn_session", Spawn(("prompt", "x")), Ct)).GetProperty("id").GetString()!;
+        Assert.False(Assert.Single(await SessionsAsync()).GetProperty("worktree_kept").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.NoContent, await _agent.ReportAsync(id, """{"status":"stopped","worktree_kept":true}""", Ct));
+        Assert.True(Assert.Single(await SessionsAsync()).GetProperty("worktree_kept").GetBoolean());
+
+        // The last report counts, and an older agent leaves the field out.
+        Assert.Equal(HttpStatusCode.NoContent, await _agent.ReportAsync(id, """{"status":"stopped"}""", Ct));
+        Assert.False(Assert.Single(await SessionsAsync()).GetProperty("worktree_kept").GetBoolean());
+    }
+
+    [Fact]
     public async Task A_request_that_nobody_fetches_is_taken_back()
     {
         await _agent.BeatAsync(Ct);

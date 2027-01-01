@@ -1,0 +1,243 @@
+using Angelia.NET.Agent.Server;
+using Angelia.NET.Agent.Sessions;
+using Angelia.NET.Agent.Tests.Server;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Angelia.NET.Agent.Tests.Sessions;
+
+/// <summary>The worktree of each session, with a real git, a real tmux and a stand-in for the <c>claude</c> command.</summary>
+public sealed class WorktreeTests : IDisposable
+{
+    private const string GitAs = "git -c user.name=test -c user.email=test@example.com ";
+
+    private readonly string _a1 = StandIn.NewId();
+    private readonly string _a2 = StandIn.NewId();
+    private readonly StandIn _claude = new();
+    private readonly LogLines _log = new();
+    private readonly LoggerFactory _logging;
+    private readonly CancellationTokenSource _cts = new(TimeSpan.FromSeconds(60));
+
+    public WorktreeTests() => _logging = new LoggerFactory([_log]);
+
+    private CancellationToken Ct => _cts.Token;
+
+    public void Dispose()
+    {
+        _logging.Dispose();
+        _claude.Dispose();
+        _cts.Dispose();
+    }
+
+    [Fact]
+    public async Task A_session_starts_at_the_latest_default_branch_whatever_is_in_the_clone()
+    {
+        StandIn.Git(_claude.Folder, "switch", "--quiet", "--create", "mine");
+        _claude.Commit("committed");
+        await File.WriteAllTextAsync(Path.Combine(_claude.Folder, "staged"), "x", Ct);
+        StandIn.Git(_claude.Folder, "add", "staged");
+        await File.WriteAllTextAsync(Path.Combine(_claude.Folder, "first"), "changed", Ct);
+        await File.WriteAllTextAsync(Path.Combine(_claude.Folder, "untracked"), "x", Ct);
+        var latest = _claude.CommitToOrigin("new");
+        var before = _claude.StateOfClone();
+        var manager = Manager();
+
+        await manager.StartAsync(Request(_a1), Ct);
+
+        Assert.Equal("running", State(manager, _a1).Status);
+        var worktree = _claude.StartedIn(_a1);
+        Assert.Equal(_claude.Worktree(_a1), worktree);
+        Assert.Equal(latest, StandIn.Git(worktree, "rev-parse", "HEAD"));
+        Assert.Equal("", StandIn.Git(worktree, "status", "--porcelain"));
+        Assert.Equal("first new", string.Join(" ", Files(worktree)));
+
+        await manager.StopAsync(_a1, Ct);
+
+        Assert.Equal(before, _claude.StateOfClone());
+        Assert.False(Directory.Exists(worktree));
+    }
+
+    [Fact]
+    public async Task A_folder_below_the_root_of_the_clone_is_that_folder_in_the_worktree()
+    {
+        _claude.CommitToOrigin("src/a part/code");
+        StandIn.Git(_claude.Folder, "pull", "--quiet");
+        var manager = Manager(folder: Path.Combine(_claude.Folder, "src", "a part"));
+
+        await manager.StartAsync(Request(_a1), Ct);
+
+        Assert.Null(State(manager, _a1).Error);
+        Assert.Equal(Path.Combine(_claude.Worktree(_a1), "src", "a part"), _claude.StartedIn(_a1));
+    }
+
+    [Fact]
+    public async Task Sessions_that_start_at_the_same_time_in_one_folder_each_get_a_worktree()
+    {
+        var latest = _claude.CommitToOrigin("new");
+        var manager = Manager();
+        string[] ids = [.. Enumerable.Range(0, 5).Select(static _ => StandIn.NewId())];
+
+        await Task.WhenAll(ids.Select(id => manager.StartAsync(Request(id), Ct)));
+
+        Assert.All(ids, id =>
+        {
+            Assert.Null(State(manager, id).Error);
+            Assert.Equal("running", State(manager, id).Status);
+            Assert.Equal(latest, StandIn.Git(_claude.StartedIn(id), "rev-parse", "HEAD"));
+        });
+
+        await Task.WhenAll(ids.Select(id => manager.StopAsync(id, Ct)));
+
+        Assert.All(ids, id => Assert.False(State(manager, id).WorktreeKept));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_claude.Paths.Worktrees));
+    }
+
+    [Theory]
+    [InlineData("true", false)]
+    [InlineData("echo x > ignored.log", false)]
+    [InlineData("git switch -q -c done && echo x > new && git add new && " + GitAs + "commit -q -m x", false)]
+    [InlineData("echo x > new && git add new && " + GitAs + "commit -q -m x && git push -q origin HEAD:refs/heads/done", false)]
+    [InlineData("echo x > new", true)]
+    [InlineData("echo x > first", true)]
+    [InlineData("rm first", true)]
+    [InlineData("echo x > new && git add new", true)]
+    [InlineData("echo x > new && git add new && " + GitAs + "commit -q -m x", true)]
+    [InlineData("git switch -q -c done && echo x > new", true)]
+    [InlineData("rm .git", true)]
+    [InlineData("git config status.showUntrackedFiles no && echo x > new", true)]
+    public async Task A_worktree_stays_only_when_something_in_it_would_be_lost(string work, bool kept)
+    {
+        await File.WriteAllTextAsync(Path.Combine(_claude.Folder, ".git", "info", "exclude"), "*.log\n", Ct);
+        var manager = Manager();
+        foreach (var (id, end) in new[] { (_a1, StandIn.Ready), (_a2, "exit 1") })
+        {
+            // The second is a start that failed after the same work.
+            _claude.Behave($"({work.Replace("done", id, StringComparison.Ordinal)}) || touch \"$root/work-failed\"\n{end}");
+            await manager.StartAsync(Request(id), Ct);
+            await manager.StopAsync(id, Ct);
+
+            Assert.Equal(kept, State(manager, id).WorktreeKept);
+            Assert.Equal(kept, Directory.Exists(_claude.Worktree(id)));
+            Assert.Equal(kept, _log.Lines.Any(l => l.Contains(_claude.Worktree(id), StringComparison.Ordinal)));
+            Assert.DoesNotContain("/", State(manager, id).Error ?? "", StringComparison.Ordinal);
+            if (work.Contains("switch", StringComparison.Ordinal))
+            {
+                Assert.Contains(id, StandIn.Git(_claude.Folder, "branch", "--list", id), StringComparison.Ordinal);
+            }
+        }
+
+        Assert.Equal("failed", State(manager, _a2).Status);
+        Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(_claude.Claude)!, "work-failed")));
+    }
+
+    [Theory]
+    [InlineData("remote", "could not be fetched")]
+    [InlineData("hook", "git could not make a worktree")]
+    [InlineData("folder", "is not on the default branch")]
+    [InlineData("plain", "is not in a git clone")]
+    [InlineData("slow", "took too long")]
+    public async Task A_worktree_that_cannot_be_made_fails_the_start_and_leaves_nothing_behind(string cause, string reason)
+    {
+        var folder = _claude.Folder;
+        switch (cause)
+        {
+            case "remote":
+                Directory.Delete(_claude.Origin, recursive: true);
+                break;
+            case "hook":
+                _claude.Hook("post-checkout", "exit 1");
+                break;
+            case "slow":
+                _claude.Hook("post-checkout", "exec sleep 600");
+                break;
+            case "folder":
+                folder = Directory.CreateDirectory(Path.Combine(folder, "only-here")).FullName;
+                break;
+            default:
+                folder = _claude.Plain;
+                _claude.Trust(folder);
+                break;
+        }
+
+        var before = _claude.StateOfClone();
+        var manager = Manager(folder, cause is "slow" ? StandIn.Timings with { Worktree = TimeSpan.FromSeconds(2) } : null);
+
+        await manager.StartAsync(Request(_a1), Ct);
+
+        var state = State(manager, _a1);
+        Assert.Equal("failed", state.Status);
+        Assert.Contains(reason, state.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain("/", state.Error, StringComparison.Ordinal);
+        Assert.False(state.WorktreeKept);
+        Assert.False(_claude.WasStarted(_a1));
+        Assert.Equal(before, _claude.StateOfClone());
+        Assert.False(Directory.Exists(_claude.Worktree(_a1)));
+    }
+
+    [Fact]
+    public async Task A_stop_while_the_worktree_is_made_wins_and_leaves_nothing_behind()
+    {
+        _claude.Hook("post-checkout", "touch \"$root/hook-runs\"; exec sleep 600");
+        var before = _claude.StateOfClone();
+        var manager = Manager();
+        var start = manager.StartAsync(Request(_a1), Ct);
+        while (!File.Exists(Path.Combine(Path.GetDirectoryName(_claude.Claude)!, "hook-runs")))
+        {
+            await Task.Delay(20, Ct);
+        }
+
+        await manager.StopAsync(_a1, Ct);
+        await start;
+
+        Assert.Equal(new SessionReport("stopped"), State(manager, _a1));
+        Assert.False(_claude.WasStarted(_a1));
+        Assert.False(Directory.Exists(_claude.Worktree(_a1)));
+        Assert.Equal(before, _claude.StateOfClone());
+    }
+
+    [Fact]
+    public async Task The_hooks_of_a_folder_that_is_not_trusted_do_not_run()
+    {
+        _claude.Hook("post-checkout", "touch \"$root/hook-runs\"");
+        _claude.Trust();
+
+        await Manager().StartAsync(Request(_a1), Ct);
+
+        Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(_claude.Claude)!, "hook-runs")));
+    }
+
+    [Fact]
+    public async Task What_the_agent_did_not_make_stays()
+    {
+        var other = Directory.CreateDirectory(_claude.Worktree(_a1)).FullName;
+        await File.WriteAllTextAsync(Path.Combine(other, "mine"), "", Ct);
+        var manager = Manager();
+
+        await manager.StartAsync(Request(_a1), Ct);
+
+        Assert.Equal("failed", State(manager, _a1).Status);
+        Assert.True(File.Exists(Path.Combine(other, "mine")));
+    }
+
+    private static string[] Files(string folder) =>
+        [.. Directory.EnumerateFiles(folder).Select(static f => Path.GetFileName(f)).Where(static f => !string.Equals(f, ".git", StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
+
+    private static SpawnRequest Request(string id) => new(id, "app", "x", "g", null, "session-" + id);
+
+    private static SessionReport State(SessionManager manager, string id) =>
+        Assert.Single(manager.Sessions, s => string.Equals(s.Id, id, StringComparison.Ordinal)).State;
+
+    private SessionManager Manager(string? folder = null, SessionTimings? timings = null)
+    {
+        var settings = _claude.Settings(maxSessions: 5);
+        return new(
+            folder is null ? settings : settings with { Folders = new Dictionary<string, string>(StringComparer.Ordinal) { ["app"] = folder } },
+            _claude.Paths,
+            timings ?? StandIn.Timings,
+            new Tmux(_claude.Paths),
+            new FolderTrust(_claude.Paths),
+            new Worktrees(_claude.Paths, timings ?? StandIn.Timings, _logging.CreateLogger<Worktrees>()),
+            NullLogger<SessionManager>.Instance);
+    }
+}

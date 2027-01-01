@@ -37,10 +37,13 @@ public sealed class AgentSessionTests(AngeliaFactory factory) : IClassFixture<An
         var listed = Assert.Single((await hub.CallJsonAsync("list_sessions", new(StringComparer.Ordinal), _cts.Token)).GetProperty("sessions").EnumerateArray());
         Assert.Equal("https://claude.ai/code/session_test", listed.GetProperty("link").GetString());
 
+        await File.WriteAllTextAsync(Path.Combine(_claude.Worktree(id), "new"), "", _cts.Token);
         var stopped = await hub.CallJsonAsync("stop_session", new(StringComparer.Ordinal) { ["id"] = id }, _cts.Token);
 
         Assert.Equal("stopped", stopped.GetProperty("status").GetString());
         Assert.Empty(StandIn.Processes(id));
+        var ended = Assert.Single((await hub.CallJsonAsync("list_sessions", new(StringComparer.Ordinal), _cts.Token)).GetProperty("sessions").EnumerateArray());
+        Assert.True(ended.GetProperty("worktree_kept").GetBoolean());
 
         _claude.Trust();
         var refused = await hub.CallAsync("spawn_session", Arguments(("prompt", "x")), _cts.Token);

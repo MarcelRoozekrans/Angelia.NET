@@ -15,6 +15,11 @@ internal sealed class WatchService(SessionManager sessions, SessionWork work, Se
             work.Run(session.Id, ct => sessions.FinishStartAsync(session, error: null, ct));
         }
 
+        foreach (var id in sessions.LeftBehind())
+        {
+            work.Run(id, ct => sessions.StopAsync(id, ct));
+        }
+
         await base.StartAsync(cancellationToken).ConfigureAwait(false);
     }
 

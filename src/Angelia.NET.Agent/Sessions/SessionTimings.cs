@@ -5,7 +5,8 @@ namespace Angelia.NET.Agent.Sessions;
 /// <param name="Poll">How often the agent looks at a session.</param>
 /// <param name="Retry">How long it waits after a failed call to the server.</param>
 /// <param name="Command">How long a command that checks the machine may take. The answer has to reach a hub that waits for it.</param>
-internal sealed record SessionTimings(TimeSpan Start, TimeSpan Poll, TimeSpan Retry, TimeSpan Command)
+/// <param name="Worktree">How long making a worktree may take, with the fetch before it, and how long removing one. A large repository needs a while. With <paramref name="Start"/> it must stay below the 5 minutes after which the server gives up on a session.</param>
+internal sealed record SessionTimings(TimeSpan Start, TimeSpan Poll, TimeSpan Retry, TimeSpan Command, TimeSpan Worktree)
 {
-    public static readonly SessionTimings Default = new(TimeSpan.FromSeconds(60), TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10));
+    public static readonly SessionTimings Default = new(TimeSpan.FromSeconds(60), TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(3));
 }

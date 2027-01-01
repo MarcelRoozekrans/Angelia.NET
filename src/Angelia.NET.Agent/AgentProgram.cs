@@ -86,6 +86,7 @@ internal static class AgentProgram
         services.AddSingleton<Tmux>();
         services.AddSingleton<FolderTrust>();
         services.AddSingleton<FolderCheck>();
+        services.AddSingleton<Worktrees>();
         services.AddSingleton<SessionManager>();
         services.AddSingleton<SessionWork>();
         services.AddHostedService<WatchService>();

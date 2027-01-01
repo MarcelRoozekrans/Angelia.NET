@@ -118,6 +118,47 @@ public sealed class ServicesTests : IDisposable
         Assert.Empty(StandIn.Processes(_a1));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_new_run_handles_the_worktrees_of_sessions_that_are_gone_and_leaves_those_that_run(bool changed)
+    {
+        _api.Requests.Enqueue(Spawn(_a1));
+        _api.Requests.Enqueue(Spawn(_a2));
+        await RunAsync(async _ =>
+        {
+            await UntilReportedAsync(_a1, "running");
+            await UntilReportedAsync(_a2, "running");
+        });
+        if (changed)
+        {
+            await File.WriteAllTextAsync(Path.Combine(_claude.Worktree(_a2), "new"), "", _cts.Token);
+        }
+
+        foreach (var pid in StandIn.Processes(_a2))
+        {
+            _ = Native.Kill(pid, Native.SigKill);
+        }
+
+        // The server does not say that it takes the session for running, so the agent has to see this by itself.
+        _api.Reports.Clear();
+        await RunAsync(async manager =>
+        {
+            await UntilAsync(() => manager.Sessions.All(s => !string.Equals(s.Id, _a2, StringComparison.Ordinal)));
+        });
+
+        Assert.Equal(changed, Assert.Single(_api.Reports, r => string.Equals(r.Id, _a2, StringComparison.Ordinal)).Report.WorktreeKept);
+        Assert.Equal(changed, Directory.Exists(_claude.Worktree(_a2)));
+        Assert.True(Directory.Exists(_claude.Worktree(_a1)));
+        Assert.NotEmpty(StandIn.Processes(_a1));
+
+        // Once the server knows, the next run has nothing to say about it.
+        _api.Reports.Clear();
+        await RunAsync(_ => UntilReportedAsync(_a1, "running"));
+        Assert.DoesNotContain(_api.Reports, r => string.Equals(r.Id, _a2, StringComparison.Ordinal));
+        Assert.Equal(changed, Directory.Exists(_claude.Worktree(_a2)));
+    }
+
     [Fact]
     public async Task A_session_that_was_starting_when_the_agent_ended_is_followed_to_its_start()
     {

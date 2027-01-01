@@ -43,7 +43,7 @@ public sealed class SessionManagerTests : IDisposable
         Assert.Contains("was refused permission to post it", arguments[13], StringComparison.Ordinal);
         Assert.EndsWith("The build is green.", arguments[13], StringComparison.Ordinal);
         Assert.Equal(14, arguments.Length);
-        Assert.Equal(_claude.Folder, _claude.StartedIn(_a1));
+        Assert.Equal(_claude.Worktree(_a1), _claude.StartedIn(_a1));
         Assert.Equal(_a1 + "\n", _claude.Tmux("list-sessions", "-F", "#{session_name}"));
 
         await manager.StopAsync(_a1, Ct);
@@ -84,6 +84,7 @@ public sealed class SessionManagerTests : IDisposable
         Assert.StartsWith("--remote-control=", prompt[0], StringComparison.Ordinal);
         Assert.StartsWith("--name=", prompt[1], StringComparison.Ordinal);
         Assert.Equal("", StandIn.Git(_claude.Folder, "status", "--porcelain"));
+        Assert.Equal("", StandIn.Git(_claude.Worktree(_a1), "status", "--porcelain"));
         Assert.Empty(Directory.EnumerateFiles(_claude.Paths.State, "*.launch"));
     }
 
@@ -358,7 +359,7 @@ public sealed class SessionManagerTests : IDisposable
             await manager.StartAsync(Request(_a1, goal: "x"), Ct);
 
             Assert.DoesNotContain(_claude.EnvironmentOf(_a1), v => v.Contains("key-that-must-not-be-shown", StringComparison.Ordinal));
-            Assert.Contains("PWD=" + _claude.Folder, _claude.EnvironmentOf(_a1), StringComparer.Ordinal);
+            Assert.Contains("PWD=" + _claude.Worktree(_a1), _claude.EnvironmentOf(_a1), StringComparer.Ordinal);
         }
         finally
         {
@@ -377,5 +378,6 @@ public sealed class SessionManagerTests : IDisposable
         timings ?? StandIn.Timings,
         new Tmux(_claude.Paths),
         new FolderTrust(_claude.Paths),
+        new Worktrees(_claude.Paths, timings ?? StandIn.Timings, NullLogger<Worktrees>.Instance),
         NullLogger<SessionManager>.Instance);
 }

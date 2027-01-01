@@ -9,8 +9,6 @@ namespace Angelia.NET.Agent.Sessions;
 /// </summary>
 internal sealed class FolderCheck(AgentSettings settings, FolderTrust trust, SessionTimings timings)
 {
-    private const string HeadLine = "\tHEAD";
-
     /// <summary>Every point of the folder with the key <paramref name="key"/>, in a fixed order.</summary>
     public async Task<IReadOnlyList<CheckPoint>> RunAsync(string key, CancellationToken ct)
     {
@@ -76,15 +74,7 @@ internal sealed class FolderCheck(AgentSettings settings, FolderTrust trust, Ses
         await Git.RunAsync(folder, ["rev-parse", "--show-toplevel"], ct).ConfigureAwait(false) is not null
         && await Git.RunAsync(folder, ["remote", "get-url", "origin"], ct).ConfigureAwait(false) is not null;
 
-    /// <summary>
-    /// Whether the remote names the branch that its HEAD is on, and that branch has a commit:
-    /// <c>ref: refs/heads/main HEAD</c> and then <c>&lt;commit&gt; HEAD</c>, each with a tab before HEAD.
-    /// </summary>
-    private static async Task<bool> HasDefaultBranchAsync(string folder, CancellationToken ct)
-    {
-        var lines = (await Git.RunAsync(folder, ["ls-remote", "--symref", "origin", "HEAD"], ct).ConfigureAwait(false) ?? "")
-            .Split('\n').Where(static l => l.EndsWith(HeadLine, StringComparison.Ordinal)).ToArray();
-        return lines.Any(static l => l.StartsWith("ref: refs/heads/", StringComparison.Ordinal))
-            && lines.Any(static l => !l.StartsWith("ref: ", StringComparison.Ordinal));
-    }
+    /// <summary>Whether the remote answers and names a default branch that has a commit.</summary>
+    private static async Task<bool> HasDefaultBranchAsync(string folder, CancellationToken ct) =>
+        await Git.RunAsync(folder, DefaultBranch.Question, ct).ConfigureAwait(false) is { } answer && DefaultBranch.Parse(answer) is not null;
 }
