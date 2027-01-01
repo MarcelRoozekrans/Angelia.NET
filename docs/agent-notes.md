@@ -101,6 +101,7 @@ A session was started in each with the start command and the first input `say hi
 
 * **A folder below a trusted folder**, `sub`, neither of them in a git repository, started without the dialog.
 * **A git repository below a trusted folder**, `repo`, showed the dialog. Trust from above does not reach into a repository.
+* **A worktree of a trusted repository**, outside of that repository, started without the dialog, both with an absolute and with a relative path in its `.git` file.
 
 So a folder in a git repository needs the entry of the root of that repository, and another folder needs its own entry or that of a folder above it.
 

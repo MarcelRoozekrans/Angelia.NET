@@ -18,24 +18,10 @@ internal sealed class HeartbeatService(IWorkerApi api, AgentSettings settings, T
     {
         AgentLog.Started(logger, settings.Machine, settings.Server);
         using var timer = new PeriodicTimer(settings.Heartbeat, time);
-        string? lastProblem = null;
-        var connected = false;
+        var problems = new ProblemLog(logger, "The heartbeat");
         do
         {
-            var problem = await BeatAsync(stoppingToken).ConfigureAwait(false);
-
-            // One line per change: an outage of a night is not thousands of lines.
-            if (problem is null && !connected)
-            {
-                AgentLog.Connected(logger);
-            }
-            else if (problem is not null && !string.Equals(problem, lastProblem, StringComparison.Ordinal))
-            {
-                AgentLog.NotConnected(logger, problem);
-            }
-
-            connected = problem is null;
-            lastProblem = problem;
+            problems.Report(await BeatAsync(stoppingToken).ConfigureAwait(false));
         }
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
     }

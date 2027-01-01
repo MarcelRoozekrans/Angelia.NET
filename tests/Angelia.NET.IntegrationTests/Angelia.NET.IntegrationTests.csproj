@@ -3,6 +3,10 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The stand-in for the claude command, shared with the agent's own tests. -->
+    <Compile Include="../Angelia.NET.Agent.Tests/Sessions/StandIn.cs" Link="Agent/StandIn.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

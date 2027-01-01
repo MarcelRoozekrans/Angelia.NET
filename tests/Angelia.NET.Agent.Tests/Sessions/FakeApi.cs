@@ -1,0 +1,43 @@
+using System.Collections.Concurrent;
+using System.Net;
+using Angelia.NET.Agent.Server;
+using ZeroAlloc.Rest;
+using ZeroAlloc.Results;
+
+namespace Angelia.NET.Agent.Tests.Sessions;
+
+/// <summary>A server that hands out what a test gives it and answers each report as the test says.</summary>
+internal sealed class FakeApi : IWorkerApi
+{
+    public ConcurrentQueue<FetchResponse?> Requests { get; } = new();
+
+    public ConcurrentQueue<(string Id, SessionReport Report)> Reports { get; } = new();
+
+    /// <summary>The status that the next reports get. Without one a report is fine.</summary>
+    public ConcurrentQueue<HttpStatusCode> Answers { get; } = new();
+
+    public Task<UnitResult<HttpError>> HeartbeatAsync(string machine, HeartbeatRequest body, CancellationToken ct) =>
+        Task.FromResult(UnitResult<HttpError>.Success());
+
+    /// <summary>A null in the queue is a failed call.</summary>
+    public async Task<Result<FetchResponse, HttpError>> FetchAsync(string machine, FetchRequest body, CancellationToken ct)
+    {
+        FetchResponse? response;
+        while (!Requests.TryDequeue(out response))
+        {
+            await Task.Delay(20, ct);
+        }
+
+        return response is null
+            ? Result<FetchResponse, HttpError>.Failure(Error(HttpStatusCode.BadGateway))
+            : Result<FetchResponse, HttpError>.Success(response);
+    }
+
+    public Task<UnitResult<HttpError>> ReportAsync(string machine, string id, SessionReport body, CancellationToken ct)
+    {
+        Reports.Enqueue((id, body));
+        return Task.FromResult(Answers.TryDequeue(out var status) ? UnitResult<HttpError>.Failure(Error(status)) : UnitResult<HttpError>.Success());
+    }
+
+    private static HttpError Error(HttpStatusCode status) => new(status, new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal), null);
+}

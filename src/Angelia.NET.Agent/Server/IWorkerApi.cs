@@ -10,4 +10,10 @@ internal interface IWorkerApi
 {
     [Post("/workers/{machine}/heartbeat")]
     Task<UnitResult<HttpError>> HeartbeatAsync(string machine, [Body] HeartbeatRequest body, CancellationToken ct);
+
+    [Post("/workers/{machine}/requests")]
+    Task<Result<FetchResponse, HttpError>> FetchAsync(string machine, [Body] FetchRequest body, CancellationToken ct);
+
+    [Post("/workers/{machine}/sessions/{id}")]
+    Task<UnitResult<HttpError>> ReportAsync(string machine, string id, [Body] SessionReport body, CancellationToken ct);
 }
