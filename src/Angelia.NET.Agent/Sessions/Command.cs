@@ -36,6 +36,7 @@ internal static class Command
         };
         start.Environment.Remove(AgentConfigFile.KeyVariable);
         start.Environment.Remove("TMUX");
+        start.Environment["PWD"] = folder;
         foreach (var (name, value) in environment)
         {
             if (value is null)

@@ -29,6 +29,11 @@ internal sealed class AgentDouble : IAsyncDisposable
 
     public List<string> Stops { get; } = [];
 
+    public List<JsonElement> Checks { get; } = [];
+
+    /// <summary>The answer to a check, or null for an agent that does not know checks.</summary>
+    public Func<JsonElement, string?> OnCheck { get; set; } = _ => """{"points":[{"name":"folder","outcome":"ok"}]}""";
+
     public Func<JsonElement, string?> OnSpawn { get; set; } = _ => $$"""{"status":"running","link":"{{Link}}"}""";
 
     public Func<string, string?> OnStop { get; set; } = _ => """{"status":"stopped"}""";
@@ -60,6 +65,12 @@ internal sealed class AgentDouble : IAsyncDisposable
         return response.StatusCode;
     }
 
+    public async Task<HttpStatusCode> AnswerCheckAsync(string id, string json, CancellationToken ct)
+    {
+        using var response = await _http.PostWorkerAsync(_machine, "checks/" + id, json, _key, ct);
+        return response.StatusCode;
+    }
+
     public async ValueTask DisposeAsync()
     {
         await _stop.CancelAsync();
@@ -85,6 +96,15 @@ internal sealed class AgentDouble : IAsyncDisposable
             {
                 Spawns.Add(spawn);
                 await AnswerAsync(spawn.GetProperty("id").GetString()!, OnSpawn(spawn), ct);
+            }
+
+            foreach (var check in requests.GetProperty("check").EnumerateArray())
+            {
+                Checks.Add(check);
+                if (OnCheck(check) is { } answer)
+                {
+                    await AnswerCheckAsync(check.GetProperty("id").GetString()!, answer, ct);
+                }
             }
 
             foreach (var id in requests.GetProperty("stop").EnumerateArray().Select(s => s.GetString()!))

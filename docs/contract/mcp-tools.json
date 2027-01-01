@@ -181,6 +181,52 @@
       }
     },
     {
+      "name": "check_session",
+      "description": "Ask whether a session could start on a machine and work without asking anything, before spawn_session. It takes the same input and starts nothing. Returns ready, and every point that the machine looked at with its outcome (ok, failed or not_checked) and, for a failed one, what to do on the machine. It is ready when no point failed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "machine": {
+            "type": "string",
+            "description": "The name of an online machine."
+          },
+          "folder": {
+            "type": "string",
+            "description": "The key of one of the machine's folders."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the session in the Claude app. Without it the server makes one from the folder.",
+            "maxLength": 60
+          },
+          "goal": {
+            "type": "string",
+            "description": "The condition the session works towards. It must be something the session can show, and can hold a limit such as 'or stop after 20 turns'.",
+            "maxLength": 3200
+          },
+          "prompt": {
+            "type": "string",
+            "description": "A task the session does once. It must not start with '/'.",
+            "maxLength": 20000
+          },
+          "tools": {
+            "type": "array",
+            "description": "What the session needs next to Angelia: 'github', or the name of an MCP server on the machine. Each one is a point of its own.",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 60
+            }
+          }
+        },
+        "required": [
+          "machine",
+          "folder"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "spawn_session",
       "description": "Start a Claude Code session on a machine from list_machines, in one of its folders. Give a goal, which the session works on turn after turn until it is met, or a prompt, which it does once. Returns the session's id and its channel. The session posts one message there that starts with 'Result: done', 'Result: failed' or 'Result: blocked'; with a prompt it can post one that starts with 'Waiting:' and a question first. Listen with wait on that channel, check list_sessions when nothing comes, and call stop_session when the work is done.",
       "inputSchema": {
@@ -208,6 +254,15 @@
             "type": "string",
             "description": "A task the session does once. It must not start with '/'.",
             "maxLength": 20000
+          },
+          "tools": {
+            "type": "array",
+            "description": "What the session needs next to Angelia: 'github', or the name of an MCP server on the machine. check_session looks at them; this tool takes them and does nothing with them yet.",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 60
+            }
           }
         },
         "required": [

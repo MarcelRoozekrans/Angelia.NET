@@ -84,6 +84,62 @@ public sealed class AgentSessionTests(AngeliaFactory factory) : IClassFixture<An
         await second.StopAsync(_cts.Token);
     }
 
+    [Theory]
+    [InlineData("ready", "")]
+    [InlineData("trust", "folder_trust")]
+    [InlineData("approval", "mcp_servers")]
+    [InlineData("sign-in", "claude_sign_in")]
+    [InlineData("mode", "permission_mode")]
+    [InlineData("clone", "git_clone")]
+    [InlineData("remote", "git_remote")]
+    [InlineData("tool", "tool:missing")]
+    public async Task A_check_finds_what_would_stop_a_session(string cause, string expected)
+    {
+        var folder = _claude.Folder;
+        switch (cause)
+        {
+            case "trust":
+                _claude.Trust();
+                break;
+            case "approval":
+                _claude.Answer("mcp list --json", """
+                    {"name":"angelia","type":"http","displayUrl":"http://localhost/mcp","state":"connected"}
+                    {"name":"new one","type":"stdio","state":"pending-approval"}
+                    """);
+                break;
+            case "sign-in":
+                _claude.Answer("auth status", """{"loggedIn":false,"authMethod":"none"}""", 1);
+                break;
+            case "clone":
+                folder = _claude.Plain;
+                _claude.Trust(folder);
+                break;
+            case "remote":
+                Directory.Delete(_claude.Origin, recursive: true);
+                break;
+            default:
+                break;
+        }
+
+        using var agent = BuildAgent(mode: cause is "mode" ? "plan" : "auto", folder: folder);
+        await agent.StartAsync(_cts.Token);
+        await using var hub = await factory.ConnectHubAsync("user-3", _cts.Token);
+        await Task.Delay(TimeSpan.FromSeconds(1), _cts.Token);
+        var arguments = Arguments(("prompt", "x"));
+        arguments["tools"] = cause is "tool" ? new[] { "missing" } : [];
+
+        var result = await hub.CallJsonAsync("check_session", arguments, _cts.Token);
+
+        var failed = result.GetProperty("points").EnumerateArray().Where(p => string.Equals(p.GetProperty("outcome").GetString(), "failed", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(expected, string.Join(' ', failed.Select(p => p.GetProperty("name").GetString())));
+        Assert.Equal(expected.Length == 0, result.GetProperty("ready").GetBoolean());
+        Assert.All(failed, p => Assert.False(string.IsNullOrEmpty(p.GetProperty("advice").GetString())));
+        Assert.DoesNotContain(Path.GetDirectoryName(_claude.Folder)!, result.GetRawText(), StringComparison.Ordinal);
+        Assert.Equal("", _claude.Tmux("list-sessions"));
+        Assert.Empty((await hub.CallJsonAsync("list_sessions", new(StringComparer.Ordinal), _cts.Token)).GetProperty("sessions").EnumerateArray());
+        await agent.StopAsync(_cts.Token);
+    }
+
     private async Task<string?> StatusAsync(McpClient hub, string id) =>
         (await hub.CallJsonAsync("list_sessions", new(StringComparer.Ordinal), _cts.Token)).GetProperty("sessions").EnumerateArray()
             .Single(s => string.Equals(s.GetProperty("id").GetString(), id, StringComparison.Ordinal)).GetProperty("status").GetString();
@@ -91,12 +147,17 @@ public sealed class AgentSessionTests(AngeliaFactory factory) : IClassFixture<An
     private static Dictionary<string, object?> Arguments((string Name, string Value) task) =>
         new(StringComparer.Ordinal) { ["machine"] = AngeliaFactory.Machine, ["folder"] = "app", [task.Name] = task.Value };
 
-    private IHost BuildAgent(TimeSpan? resultTimeout = null)
+    private IHost BuildAgent(TimeSpan? resultTimeout = null, string mode = "auto", string? folder = null)
     {
         var settings = _claude.Settings(new Uri("http://localhost"), AngeliaFactory.Machine, factory.WorkerKey);
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         AgentProgram.AddAgent(
-            builder.Services, settings with { ResultTimeout = resultTimeout ?? settings.ResultTimeout }, _claude.Paths, factory.Server.CreateHandler());
+            builder.Services, settings with
+            {
+                ResultTimeout = resultTimeout ?? settings.ResultTimeout,
+                PermissionMode = mode,
+                Folders = new Dictionary<string, string>(StringComparer.Ordinal) { ["app"] = folder ?? _claude.Folder },
+            }, _claude.Paths, factory.Server.CreateHandler());
         return builder.Build();
     }
 }

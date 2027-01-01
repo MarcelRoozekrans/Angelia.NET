@@ -16,4 +16,7 @@ internal interface IWorkerApi
 
     [Post("/workers/{machine}/sessions/{id}")]
     Task<UnitResult<HttpError>> ReportAsync(string machine, string id, [Body] SessionReport body, CancellationToken ct);
+
+    [Post("/workers/{machine}/checks/{id}")]
+    Task<UnitResult<HttpError>> AnswerAsync(string machine, string id, [Body] CheckReport body, CancellationToken ct);
 }

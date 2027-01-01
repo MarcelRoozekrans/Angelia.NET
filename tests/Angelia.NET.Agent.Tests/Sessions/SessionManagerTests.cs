@@ -36,13 +36,13 @@ public sealed class SessionManagerTests : IDisposable
         Assert.Equal(new SessionReport("running", "https://claude.ai/code/session_test"), State(manager, _a1));
         var arguments = _claude.Arguments(_a1);
         Assert.Equal(["--remote-control=fix it", "--name=fix it", "--permission-mode", "plan", "--disallowedTools"], arguments[..5]);
-        Assert.Equal(["AskUserQuestion", "mcp__*__spawn_session", "mcp__*__stop_session", "mcp__*__list_sessions", "mcp__*__list_machines", "--append-system-prompt"], arguments[5..11]);
-        Assert.Contains($"Your channel is session-{_a1}.", arguments[11], StringComparison.Ordinal);
-        Assert.Equal("--", arguments[12]);
-        Assert.StartsWith("/goal The task below", arguments[13], StringComparison.Ordinal);
-        Assert.Contains("was refused permission to post it", arguments[13], StringComparison.Ordinal);
-        Assert.EndsWith("The build is green.", arguments[13], StringComparison.Ordinal);
-        Assert.Equal(14, arguments.Length);
+        Assert.Equal(["AskUserQuestion", "mcp__*__check_session", "mcp__*__spawn_session", "mcp__*__stop_session", "mcp__*__list_sessions", "mcp__*__list_machines", "--append-system-prompt"], arguments[5..12]);
+        Assert.Contains($"Your channel is session-{_a1}.", arguments[12], StringComparison.Ordinal);
+        Assert.Equal("--", arguments[13]);
+        Assert.StartsWith("/goal The task below", arguments[14], StringComparison.Ordinal);
+        Assert.Contains("was refused permission to post it", arguments[14], StringComparison.Ordinal);
+        Assert.EndsWith("The build is green.", arguments[14], StringComparison.Ordinal);
+        Assert.Equal(15, arguments.Length);
         Assert.Equal(_claude.Worktree(_a1), _claude.StartedIn(_a1));
         Assert.Equal(_a1 + "\n", _claude.Tmux("list-sessions", "-F", "#{session_name}"));
 
@@ -75,12 +75,12 @@ public sealed class SessionManagerTests : IDisposable
         Assert.Null(State(manager, _a1).Error);
         Assert.Null(State(manager, _a2).Error);
         var goal = _claude.Arguments(_a1);
-        Assert.Equal(14, goal.Length);
-        Assert.StartsWith("/goal The task below has ended", goal[13], StringComparison.Ordinal);
-        Assert.EndsWith("\n\n" + text, goal[13], StringComparison.Ordinal);
+        Assert.Equal(15, goal.Length);
+        Assert.StartsWith("/goal The task below has ended", goal[14], StringComparison.Ordinal);
+        Assert.EndsWith("\n\n" + text, goal[14], StringComparison.Ordinal);
         var prompt = _claude.Arguments(_a2);
-        Assert.Equal(14, prompt.Length);
-        Assert.Equal("The task from the hub:\n\n" + text, prompt[13]);
+        Assert.Equal(15, prompt.Length);
+        Assert.Equal("The task from the hub:\n\n" + text, prompt[14]);
         Assert.StartsWith("--remote-control=", prompt[0], StringComparison.Ordinal);
         Assert.StartsWith("--name=", prompt[1], StringComparison.Ordinal);
         Assert.Equal("", StandIn.Git(_claude.Folder, "status", "--porcelain"));
@@ -98,9 +98,9 @@ public sealed class SessionManagerTests : IDisposable
         await manager.StartAsync(Request(_a1, goal: goal) with { Channel = "session-0123456789abcdef" }, Ct);
         await manager.StartAsync(Request(_a2, prompt: prompt), Ct);
 
-        Assert.EndsWith(goal, _claude.Arguments(_a1)[13], StringComparison.Ordinal);
-        Assert.InRange(_claude.Arguments(_a1)[13].Length, 3200, 4000 + "/goal ".Length);
-        Assert.EndsWith(prompt, _claude.Arguments(_a2)[13], StringComparison.Ordinal);
+        Assert.EndsWith(goal, _claude.Arguments(_a1)[14], StringComparison.Ordinal);
+        Assert.InRange(_claude.Arguments(_a1)[14].Length, 3200, 4000 + "/goal ".Length);
+        Assert.EndsWith(prompt, _claude.Arguments(_a2)[14], StringComparison.Ordinal);
     }
 
     [Fact]

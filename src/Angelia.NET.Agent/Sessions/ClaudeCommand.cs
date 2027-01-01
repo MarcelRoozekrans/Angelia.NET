@@ -18,11 +18,11 @@ internal static class ClaudeCommand
 
     /// <summary>
     /// The tools that a session does not get. Nobody answers a question menu, and a goal would wait in it forever. The
-    /// other four are Angelia's tools for machines, on a server with any name: a session that uses the claude.ai connector
+    /// other five are Angelia's tools for machines, on a server with any name: a session that uses the claude.ai connector
     /// has the client id of a claude.ai chat, so the server cannot tell it from a hub that may start sessions.
     /// </summary>
     private static readonly string[] TurnedOff =
-        ["AskUserQuestion", "mcp__*__spawn_session", "mcp__*__stop_session", "mcp__*__list_sessions", "mcp__*__list_machines"];
+        ["AskUserQuestion", "mcp__*__check_session", "mcp__*__spawn_session", "mcp__*__stop_session", "mcp__*__list_sessions", "mcp__*__list_machines"];
 
     /// <summary>The arguments for <paramref name="request"/>, or why it is refused.</summary>
     public static Result<IReadOnlyList<string>, string> Arguments(SpawnRequest request, string permissionMode)

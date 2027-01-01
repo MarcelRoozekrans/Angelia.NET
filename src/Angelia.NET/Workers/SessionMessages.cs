@@ -5,8 +5,9 @@ public static class SessionMessages
 {
     /// <summary>
     /// Matches a result, as a case-insensitive PostgreSQL regular expression: the message starts with <c>Result:</c>
-    /// and one of the three outcomes. A session writes Markdown, so signs around the words, as in <c>**Result:** done</c>,
-    /// do not matter.
+    /// and one of the three outcomes. A session writes Markdown, so its signs around the words, as in
+    /// <c>**Result:** done</c>, do not matter. An underscore is one of them, and PostgreSQL counts it as a letter, so the
+    /// end of the outcome is written out.
     /// </summary>
-    public const string ResultPattern = @"^\W*result\W+(done|failed|blocked)\M";
+    public const string ResultPattern = @"^[\s*_#>`~+-]*result[\s*_`~]*:[\s*_`~]*(done|failed|blocked)(?![*_`~]*[[:alnum:]])";
 }

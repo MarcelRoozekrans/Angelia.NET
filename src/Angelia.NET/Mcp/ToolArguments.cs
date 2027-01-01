@@ -61,6 +61,23 @@ public sealed class ToolArguments(IDictionary<string, JsonElement>? arguments)
         return element.GetString();
     }
 
+    /// <summary>The list of strings <paramref name="name"/>, empty when it is missing or null.</summary>
+    public IReadOnlyList<string> OptionalStrings(string name)
+    {
+        if (!TryGet(name, out var element))
+        {
+            return [];
+        }
+
+        if (element.ValueKind != JsonValueKind.Array || element.EnumerateArray().Any(static e => e.ValueKind != JsonValueKind.String))
+        {
+            AddError($"'{name}' must be a list of strings.");
+            return [];
+        }
+
+        return [.. element.EnumerateArray().Select(static e => e.GetString()!)];
+    }
+
     public long RequiredInt64(string name)
     {
         if (!TryGet(name, out var element))

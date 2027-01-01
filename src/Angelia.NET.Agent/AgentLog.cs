@@ -50,6 +50,9 @@ internal static partial class AgentLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Session {Id}: git {Command} failed: {Error}")]
     public static partial void GitFailed(ILogger logger, string id, string command, string error);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A check was not answered: {Problem}")]
+    public static partial void CheckNotAnswered(ILogger logger, string problem);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "Session {Id} has a process that cannot be ended")]
     public static partial void SessionNotStopped(ILogger logger, string id);
 
@@ -59,6 +62,6 @@ internal static partial class AgentLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The server does not know session {Id}")]
     public static partial void UnknownSession(ILogger logger, string id);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Session {Id}: the request could not be handled")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "The request {Id} could not be handled")]
     public static partial void RequestFailed(ILogger logger, string id, Exception exception);
 }

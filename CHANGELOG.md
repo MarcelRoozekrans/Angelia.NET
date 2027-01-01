@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.4](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.4.3...v0.4.4) (2027-01-01)
+
+
+### Features
+
+* check whether a worktree for a session can be made from a folder ([#88](https://github.com/MarcelRoozekrans/Angelia.NET/issues/88)) ([4c8b769](https://github.com/MarcelRoozekrans/Angelia.NET/commit/4c8b7690d132575aa6fdaeec97213ee1de237e09)), refs [#79](https://github.com/MarcelRoozekrans/Angelia.NET/issues/79)
+* check whether Claude Code is ready for a session that nobody watches ([#90](https://github.com/MarcelRoozekrans/Angelia.NET/issues/90)) ([a76b4a2](https://github.com/MarcelRoozekrans/Angelia.NET/commit/a76b4a26ba2d592ef522b37e5ad55be3d5a975e4)), refs [#80](https://github.com/MarcelRoozekrans/Angelia.NET/issues/80)
+
+
+### Bug Fixes
+
+* count only real results and keep start requests when a fetch fails halfway ([#87](https://github.com/MarcelRoozekrans/Angelia.NET/issues/87)) ([674e28a](https://github.com/MarcelRoozekrans/Angelia.NET/commit/674e28ac218241a26165938bfc6c51a1bf0c9291)), refs [#78](https://github.com/MarcelRoozekrans/Angelia.NET/issues/78)
+
 ## [0.4.3](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.4.2...v0.4.3) (2027-01-01)
 
 

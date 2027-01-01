@@ -5,14 +5,14 @@ using Microsoft.Extensions.Logging;
 namespace Angelia.NET.Agent.Sessions;
 
 /// <summary>
-/// Runs the starts and stops of sessions next to each other, so one that is slow holds up nothing else. One that fails
+/// Runs the starts and stops of sessions and the checks next to each other, so one that is slow holds up nothing else. One that fails
 /// is logged and does not end the agent, and with it the care for every other session.
 /// </summary>
 internal sealed class SessionWork(SessionManager sessions, IHostApplicationLifetime lifetime, ILogger<SessionWork> logger)
 {
     private readonly ConcurrentDictionary<Task, byte> _running = new();
 
-    /// <summary>Starts <paramref name="work"/> for one session and returns at once.</summary>
+    /// <summary>Starts <paramref name="work"/> for one session or check and returns at once.</summary>
     public void Run(string id, Func<CancellationToken, Task> work)
     {
         var handled = HandleAsync(id, work, lifetime.ApplicationStopping);

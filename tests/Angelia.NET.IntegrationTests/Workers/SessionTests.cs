@@ -88,6 +88,18 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
     [InlineData("Waiting: is the result: done?", false)]
     [InlineData("Result: donequestion", false)]
     [InlineData("The Result: done", false)]
+    [InlineData("Result failed to upload", false)]
+    [InlineData("__Result:__ done", true)]
+    [InlineData("_Result: done_", true)]
+    [InlineData("> **Result**: `DONE`", true)]
+    [InlineData("# _Result_:\n\n__failed__", true)]
+    [InlineData("Result: done.", true)]
+    [InlineData("Result - done", false)]
+    [InlineData("Result: not done", false)]
+    [InlineData("Result: done_later", false)]
+    [InlineData("Result: done2", false)]
+    [InlineData("(Result: done)", false)]
+    [InlineData("Hello\nResult: done", false)]
     public async Task Only_a_result_counts_as_one(string body, bool counts)
     {
         await _agent.StartAsync(Ct);
@@ -96,6 +108,8 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
         await _hub.PostAsync(spawned.GetProperty("channel").GetString()!, "session", body, Ct);
 
         Assert.Equal(counts, Assert.Single(await SessionsAsync()).GetProperty("result_posted").GetBoolean());
+        var running = Assert.Single((await _agent.BeatAsync(Ct)).GetProperty("sessions").EnumerateArray());
+        Assert.Equal(counts ? JsonValueKind.Number : JsonValueKind.Null, running.GetProperty("result_age_seconds").ValueKind);
     }
 
     [Fact]
@@ -113,6 +127,13 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
             (Spawn(("prompt", "x"), ("name", "--name")), "'name'"),
             (Spawn(("prompt", "x"), ("permission_mode", "bypassPermissions")), "'permission_mode' is not a field"),
             (Spawn(("prompt", "x"), ("Goal", null)), "'Goal' is not a field"),
+            (Spawn(("prompt", "x"), ("tools", "github")), "'tools' must be a list of strings"),
+            (Spawn(("prompt", "x"), ("tools", new object?[] { "github", 1 })), "'tools' must be a list of strings"),
+            (Spawn(("prompt", "x"), ("tools", new object?[] { null })), "'tools' must be a list of strings"),
+            (Spawn(("prompt", "x"), ("tools", Enumerable.Repeat("a", 11).ToArray())), "at most 10 names"),
+            (Spawn(("prompt", "x"), ("tools", new[] { new string('t', 61) })), "1 to 60 characters"),
+            (Spawn(("prompt", "x"), ("tools", Tools(" "))), "1 to 60 characters"),
+            (Spawn(("prompt", "x"), ("tools", Tools("a\nb"))), "without control characters"),
             (Spawn(("prompt", "x"), ("machine", "machine-three")), "There is no machine 'machine-three'"),
             (Spawn(("prompt", "x"), ("machine", AngeliaFactory.OtherMachine)), "is offline"),
             (Spawn(("prompt", "x"), ("folder", "/etc")), "has no folder '/etc'. Its folders are: app, docs."),
@@ -121,11 +142,16 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
         foreach (var (arguments, reason) in requests)
         {
             var result = await _hub.CallAsync("spawn_session", arguments, Ct);
+            var check = await _hub.CallAsync("check_session", arguments, Ct);
 
             Assert.True(result.IsError, reason);
             Assert.Contains(reason, result.Text(), StringComparison.Ordinal);
+            Assert.True(check.IsError, reason);
+            Assert.StartsWith(result.Text(), check.Text(), StringComparison.Ordinal);
+            Assert.Equal(reason is "is offline", check.Text().Contains("may also be older", StringComparison.Ordinal));
         }
 
+        Assert.Empty(_agent.Checks);
         Assert.Empty(await SessionsAsync());
         Assert.Empty(_agent.Spawns);
         Assert.True((await _hub.CallAsync("list_sessions", new(StringComparer.Ordinal) { ["owner"] = "user-2" }, Ct)).IsError);
@@ -150,6 +176,95 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
         await _hub.CallJsonAsync("spawn_session", Spawn(("prompt", "x")), Ct);
         await _hub.CallJsonAsync("spawn_session", Spawn(("prompt", "x")), Ct);
         Assert.Contains(await SessionsAsync(), s => string.Equals(s.GetProperty("error").GetString(), "it broke", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_check_returns_every_point_and_starts_nothing()
+    {
+        await _agent.StartAsync(Ct);
+        string[] tools = [.. Enumerable.Range(0, 10).Select(i => new string((char)('a' + i), 60))];
+        _agent.OnCheck = _ => """{"points":[{"name":"folder","outcome":"ok"},{"name":"git_remote","outcome":"not_checked"}]}""";
+
+        // More than the machine takes as sessions, because a check takes no place.
+        foreach (var _ in Enumerable.Range(0, 3))
+        {
+            var ready = await _hub.CallJsonAsync("check_session", Spawn(("goal", "x"), ("name", "a"), ("tools", tools)), Ct);
+            Assert.True(ready.GetProperty("ready").GetBoolean());
+            Assert.Equal(2, ready.GetProperty("points").GetArrayLength());
+        }
+
+        _agent.OnCheck = _ => """{"points":[{"name":"folder","outcome":"ok"},{"name":"tool:github","outcome":"failed","advice":"Sign in."}]}""";
+        var failed = await _hub.CallJsonAsync("check_session", Spawn(("prompt", "x")), Ct);
+
+        Assert.False(failed.GetProperty("ready").GetBoolean());
+        Assert.Equal(
+            """[{"name":"folder","outcome":"ok","advice":null},{"name":"tool:github","outcome":"failed","advice":"Sign in."}]""",
+            failed.GetProperty("points").GetRawText());
+        Assert.Equal(4, _agent.Checks.Count);
+        Assert.Equal("app", _agent.Checks[0].GetProperty("folder").GetString());
+        Assert.Equal(string.Join(' ', tools), string.Join(' ', _agent.Checks[0].GetProperty("tools").EnumerateArray().Select(t => t.GetString())));
+        Assert.Empty(_agent.Checks[3].GetProperty("tools").EnumerateArray());
+        Assert.Empty(_agent.Spawns);
+        Assert.Empty(await SessionsAsync());
+        Assert.Equal(0, _host.Services.GetRequiredService<Checks>().Count);
+    }
+
+    [Fact]
+    public async Task A_check_that_the_agent_does_not_answer_says_that_the_agent_may_be_older()
+    {
+        _agent.OnCheck = _ => null;
+        await _agent.StartAsync(Ct);
+
+        var result = await _hub.CallAsync("check_session", Spawn(("prompt", "x")), Ct);
+
+        Assert.True(result.IsError);
+        Assert.Contains("did not answer the check in time", result.Text(), StringComparison.Ordinal);
+        Assert.Contains("may also be older than this server", result.Text(), StringComparison.Ordinal);
+        Assert.Equal(0, _host.Services.GetRequiredService<Checks>().Count);
+
+        // Its sessions still work.
+        Assert.Equal("running", (await _hub.CallJsonAsync("spawn_session", Spawn(("prompt", "x"), ("tools", Tools("github"))), Ct)).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task A_check_is_handed_out_once_and_only_its_machine_can_answer_it()
+    {
+        const string ok = """{"points":[{"name":"folder","outcome":"ok"}]}""";
+        await _agent.BeatAsync(Ct);
+        await using var other = new AgentDouble(_host.CreateClient(), AngeliaFactory.OtherMachine, _host.OtherWorkerKey);
+        await other.BeatAsync(Ct);
+        var call = _hub.CallJsonAsync("check_session", Spawn(("prompt", "x")), Ct);
+        Assert.Empty((await other.FetchAsync(0, Ct)).GetProperty("check").EnumerateArray());
+        var id = Assert.Single((await _agent.FetchAsync(10, Ct)).GetProperty("check").EnumerateArray()).GetProperty("id").GetString()!;
+
+        Assert.Empty((await _agent.FetchAsync(0, Ct)).GetProperty("check").EnumerateArray());
+        Assert.Equal(HttpStatusCode.NotFound, await other.AnswerCheckAsync(id, ok, Ct));
+        Assert.Equal(HttpStatusCode.NotFound, await _agent.AnswerCheckAsync("none", ok, Ct));
+        using var http = _host.CreateClient();
+        using var forbidden = await http.PostWorkerAsync(AngeliaFactory.Machine, "checks/" + id, ok, _host.OtherWorkerKey, Ct);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+
+        string[] invalid =
+        [
+            """{}""",
+            """{"points":null}""",
+            """{"points":[]}""",
+            """{"points":[null]}""",
+            """{"points":[{"name":"a"}]}""",
+            """{"points":[{"name":"","outcome":"ok"}]}""",
+            """{"points":[{"name":"a","outcome":"fine"}]}""",
+            $$"""{"points":[{"name":"a","outcome":"failed","advice":"{{new string('a', 2001)}}"}]}""",
+            $$"""{"points":[{{string.Join(',', Enumerable.Repeat("""{"name":"a","outcome":"ok"}""", 51))}}]}""",
+        ];
+        foreach (var json in invalid)
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, await _agent.AnswerCheckAsync(id, json, Ct));
+        }
+
+        Assert.False(call.IsCompleted);
+        Assert.Equal(HttpStatusCode.NoContent, await _agent.AnswerCheckAsync(id, ok, Ct));
+        Assert.True((await call).GetProperty("ready").GetBoolean());
+        Assert.Equal(HttpStatusCode.NotFound, await _agent.AnswerCheckAsync(id, ok, Ct));
     }
 
     [Fact]
@@ -371,6 +486,57 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task A_fetch_that_fails_halfway_leaves_its_requests_for_the_next_one()
+    {
+        await InsertSpawnAndStopAsync();
+        await ExecuteAsync("""
+            CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no stops now'; END $$;
+            CREATE TRIGGER refuse_stops BEFORE UPDATE OF stop_fetched_at ON sessions FOR EACH ROW EXECUTE FUNCTION refuse();
+            """);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => _agent.FetchAsync(0, Ct));
+
+        await ExecuteAsync("DROP TRIGGER refuse_stops ON sessions");
+        await AssertHandedOutOnceAsync();
+    }
+
+    [Fact]
+    public async Task A_fetch_that_is_cancelled_halfway_leaves_its_requests_for_the_next_one()
+    {
+        await InsertSpawnAndStopAsync();
+        await using var connection = new NpgsqlConnection(_host.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using (var transaction = await connection.BeginTransactionAsync(Ct))
+        {
+            // Holds up the statement that takes the stops, and not the one before it.
+            await using var hold = new NpgsqlCommand("SELECT 1 FROM sessions WHERE id = 'ending' FOR UPDATE", connection, transaction);
+            await hold.ExecuteNonQueryAsync(Ct);
+            using var gone = new CancellationTokenSource();
+            var fetch = _agent.FetchAsync(0, gone.Token);
+
+            // On a connection of its own, because a transaction keeps seeing the activity of its first look.
+            await using var watcher = new NpgsqlConnection(_host.ConnectionString);
+            await watcher.OpenAsync(Ct);
+            await using var blocked = new NpgsqlCommand("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'", watcher);
+            while (await blocked.ExecuteScalarAsync(Ct) is 0L)
+            {
+                await Task.Delay(20, Ct);
+            }
+
+            await gone.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fetch);
+
+            // The server notices that the agent went away while the row is still held.
+            while (await blocked.ExecuteScalarAsync(Ct) is not 0L)
+            {
+                await Task.Delay(20, Ct);
+            }
+        }
+
+        await AssertHandedOutOnceAsync();
+    }
+
+    [Fact]
     public async Task A_request_that_went_stale_during_a_restart_is_not_handed_out_and_a_silent_session_fails()
     {
         await _agent.BeatAsync(Ct);
@@ -428,6 +594,8 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
         return all;
     }
 
+    private static string[] Tools(params string[] names) => names;
+
     private static Dictionary<string, object?> Id(string id) => new(StringComparer.Ordinal) { ["id"] = id };
 
     private async Task<IReadOnlyList<JsonElement>> SessionsAsync(string? machine = null)
@@ -439,6 +607,23 @@ public sealed class SessionTests : IAsyncLifetime, IDisposable
         }
 
         return [.. (await _hub.CallJsonAsync("list_sessions", arguments, Ct)).GetProperty("sessions").EnumerateArray()];
+    }
+
+    private Task InsertSpawnAndStopAsync() => ExecuteAsync("""
+        INSERT INTO sessions (id, owner_sub, machine, folder, name, prompt, channel, status, spawn_fetched_at, stop_requested_at) VALUES
+          ('new', 'user-1', 'machine-one', 'app', 'a', 'x', 'session-new', 'starting', NULL, NULL),
+          ('ending', 'user-1', 'machine-one', 'app', 'b', 'x', 'session-ending', 'running', now(), now())
+        """);
+
+    private async Task AssertHandedOutOnceAsync()
+    {
+        var next = await _agent.FetchAsync(0, Ct);
+        Assert.Equal("new", Assert.Single(next.GetProperty("spawn").EnumerateArray()).GetProperty("id").GetString());
+        Assert.Equal("ending", Assert.Single(next.GetProperty("stop").EnumerateArray()).GetString());
+
+        var last = await _agent.FetchAsync(0, Ct);
+        Assert.Empty(last.GetProperty("spawn").EnumerateArray());
+        Assert.Empty(last.GetProperty("stop").EnumerateArray());
     }
 
     private async Task ExecuteAsync(string sql)
