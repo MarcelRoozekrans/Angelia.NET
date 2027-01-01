@@ -20,16 +20,17 @@ public sealed record FetchRequest(int TimeoutSeconds)
     public const int MaxTimeoutSeconds = 50;
 }
 
-/// <summary>The requests for a machine. Both lists are empty when none came in time.</summary>
+/// <summary>The requests for a machine. Every list is empty when none came in time.</summary>
 /// <param name="Spawn">The sessions to start.</param>
 /// <param name="Stop">The ids of the sessions to stop.</param>
-public sealed record FetchResult(IReadOnlyList<SpawnOrder> Spawn, IReadOnlyList<string> Stop);
+/// <param name="Check">The checks to do. An older agent does not read them.</param>
+public sealed record FetchResult(IReadOnlyList<SpawnOrder> Spawn, IReadOnlyList<string> Stop, IReadOnlyList<CheckOrder> Check);
 
 /// <summary>A session to start. Exactly one of <paramref name="Goal"/> and <paramref name="Prompt"/> is set; both are text of the hub.</summary>
 public sealed record SpawnOrder(string Id, string Folder, string Name, string? Goal, string? Prompt, string Channel);
 
 [Scoped]
-public sealed partial class FetchRequestsHandler(IAsyncDbConnection conn, WorkerSignals signals)
+public sealed partial class FetchRequestsHandler(IAsyncDbConnection conn, WorkerSignals signals, Checks checks)
     : IRequestHandler<FetchRequestsCommand, Result<FetchResult, WorkerFailure>>
 {
     public async ValueTask<Result<FetchResult, WorkerFailure>> Handle(FetchRequestsCommand cmd, CancellationToken ct)
@@ -60,7 +61,9 @@ public sealed partial class FetchRequestsHandler(IAsyncDbConnection conn, Worker
                 // Not cancelled halfway, because then nobody would know whether the requests are taken.
                 ct.ThrowIfCancellationRequested();
                 await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
-                return new FetchResult(spawn, [.. stop.Select(s => s.Id)]);
+
+                // Last, because checks are in memory and would not come back when the transaction fails.
+                return new FetchResult(spawn, [.. stop.Select(s => s.Id)], checks.Take(machine));
             }
         }
         finally
@@ -69,8 +72,9 @@ public sealed partial class FetchRequestsHandler(IAsyncDbConnection conn, Worker
         }
     }
 
+    /// <summary>Something when there is a request. What it is does not matter: it is taken later.</summary>
     private async ValueTask<IReadOnlyList<SessionId>> OpenAsync(string machine, CancellationToken ct) =>
-        await ListOpenAsync(machine, SessionLifecycle.FetchableSeconds, ct).ConfigureAwait(false);
+        checks.HasOpen(machine) ? [new SessionId("")] : await ListOpenAsync(machine, SessionLifecycle.FetchableSeconds, ct).ConfigureAwait(false);
 
     [Query("""
         SELECT id
@@ -109,7 +113,7 @@ public static class FetchRequestsEndpoint
     public static void Map(IEndpointRouteBuilder endpoints) =>
         endpoints.MapWorkerPost(
             "requests",
-            "Take the open requests for the machine: sessions to start and sessions to stop. Each request is handed out once. Waits up to timeout_seconds, from 0 to 50, when there is none.",
+            "Take the open requests for the machine: sessions to start, sessions to stop and checks to do. Each request is handed out once. Waits up to timeout_seconds, from 0 to 50, when there is none.",
             WorkerJsonContext.Default.FetchRequest,
             Limits,
             WorkerJsonContext.Default.FetchResult,

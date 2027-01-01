@@ -5,9 +5,9 @@ using Microsoft.Extensions.Logging;
 
 namespace Angelia.NET.Agent.Sessions;
 
-/// <summary>Asks the server for requests, one long call after another, and has the <see cref="SessionManager"/> handle each.</summary>
+/// <summary>Asks the server for requests, one long call after another, and has the <see cref="SessionManager"/> or <see cref="CheckAnswers"/> handle each.</summary>
 internal sealed class RequestService(
-    IWorkerApi api, AgentSettings settings, SessionManager sessions, SessionWork work, SessionTimings timings, ILogger<RequestService> logger) : BackgroundService
+    IWorkerApi api, AgentSettings settings, SessionManager sessions, SessionWork work, CheckAnswers checks, SessionTimings timings, ILogger<RequestService> logger) : BackgroundService
 {
     /// <summary>What the server allows, and under the time-out of the connection.</summary>
     private static readonly FetchRequest Fetch = new(50);
@@ -35,6 +35,11 @@ internal sealed class RequestService(
                 foreach (var id in fetched.Value.Stop)
                 {
                     work.Run(id, ct => sessions.StopAsync(id, ct));
+                }
+
+                foreach (var check in fetched.Value.Check ?? [])
+                {
+                    work.Run(check.Id, ct => checks.AnswerAsync(check, ct));
                 }
             }
         }

@@ -29,5 +29,5 @@ public sealed class McpToolsTests
 
     [Fact]
     public void The_tools_for_sessions_on_machines_are_only_for_the_allowed_clients() =>
-        Assert.Equal(["list_machines", "spawn_session", "list_sessions", "stop_session"], McpTools.All.Where(t => t.SpawnClientsOnly).Select(t => t.Definition.Name), StringComparer.Ordinal);
+        Assert.Equal(["list_machines", "check_session", "spawn_session", "list_sessions", "stop_session"], McpTools.All.Where(t => t.SpawnClientsOnly).Select(t => t.Definition.Name), StringComparer.Ordinal);
 }

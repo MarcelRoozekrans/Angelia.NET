@@ -8,9 +8,15 @@ namespace Angelia.NET.Agent.Sessions;
 /// <param name="Url">Its address, or null for one that runs on this machine and for a claude.ai connector.</param>
 internal sealed record McpServer(string Name, string State, string? Url)
 {
+    private const string ConnectorPrefix = "claude.ai ";
+
     public bool IsConnected => string.Equals(State, "connected", StringComparison.Ordinal);
 
     public bool WaitsForApproval => string.Equals(State, "pending-approval", StringComparison.Ordinal);
+
+    /// <summary>The name without what Claude Code puts before that of a claude.ai connector.</summary>
+    public static string ShortName(string name) =>
+        name.StartsWith(ConnectorPrefix, StringComparison.OrdinalIgnoreCase) ? name[ConnectorPrefix.Length..] : name;
 
     /// <summary>Reads one object per line. Null when a line is something else, because then it is not known what it says.</summary>
     public static IReadOnlyList<McpServer>? ParseAll(string output)

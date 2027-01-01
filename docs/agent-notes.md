@@ -178,3 +178,11 @@ So these commands run nothing from a folder that is not trusted.
 ### `claude plugin list --json`
 
 It prints one JSON array, with exit code 0. Each entry has an `id`, which is the name, an `@` and the marketplace, and `enabled`. A plugin that is installed for one project is in the list everywhere, but is `enabled` only in that project and, when it was installed with `--scope local`, in the worktrees of it. One that is turned off with `claude plugin disable` has `"enabled": false`.
+
+### `gh api --hostname github.com --silent rate_limit`
+
+Observed with `gh` 2.102.0. It is not a command of Claude Code, but a check asks it the same way. It makes one request as the active account and prints nothing.
+
+* With a working sign-in it ends with 0.
+* Without a sign-in it ends with 4. With a token that GitHub refuses, and when GitHub cannot be reached, it ends with 1.
+* `gh auth status` is not used, because its help says that it also ends with 1 when another account than the active one has a problem. Its option `--active` solves that, but `gh` 2.55 does not have it yet.

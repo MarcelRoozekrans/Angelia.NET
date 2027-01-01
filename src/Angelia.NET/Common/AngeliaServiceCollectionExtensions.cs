@@ -40,6 +40,7 @@ public static class AngeliaServiceCollectionExtensions
         services.AddSingleton<SpawnGate>();
         services.AddSingleton<WorkerSignals>();
         services.AddSingleton<SessionSignals>();
+        services.AddSingleton<Checks>();
         services.AddSingleton(sp => new Machines(workerKeys, sp.GetService<TimeProvider>() ?? TimeProvider.System));
 
         return services;

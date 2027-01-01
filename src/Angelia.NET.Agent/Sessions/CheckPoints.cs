@@ -29,4 +29,7 @@ internal static class CheckPoints
 
     /// <summary>The plugins that a session needs are installed and enabled.</summary>
     public const string Plugins = "plugins";
+
+    /// <summary>Comes before the name of a tool that the hub asked for, so that it cannot be taken for one of the others.</summary>
+    public const string ToolPrefix = "tool:";
 }

@@ -17,14 +17,21 @@ internal sealed class ClaudeCheck(AgentSettings settings, AgentPaths paths, Sess
     /// <summary>The modes that never wait for an answer. <c>dontAsk</c> refuses instead.</summary>
     private static readonly string[] ModesThatDoNotAsk = ["auto", "dontAsk", "bypassPermissions"];
 
+    private static readonly Dictionary<string, string?> GitHubEnvironment = new(StringComparer.Ordinal)
+    {
+        ["GH_PROMPT_DISABLED"] = "1",
+        ["GH_NO_UPDATE_NOTIFIER"] = "1",
+    };
+
     private static readonly string[] Plugins = ["unattended", "ci-watch", "coderabbit-merge"];
 
     /// <summary>
-    /// Every point, in a fixed order. <paramref name="folder"/> is the path of the folder with the key
-    /// <paramref name="key"/>, or null when there is none; then only what does not need it is checked. Its trust does not
-    /// matter here: in a folder that is not trusted these commands run nothing from it, see docs/agent-notes.md.
+    /// Every point, in a fixed order, and then one for each of <paramref name="tools"/>, names that are only compared.
+    /// <paramref name="folder"/> is the path of the folder with the key <paramref name="key"/>, or null when there is
+    /// none; then only what does not need it is checked. Its trust does not matter here: in a folder that is not trusted
+    /// these commands run nothing from it, see docs/agent-notes.md.
     /// </summary>
-    public async Task<IReadOnlyList<CheckPoint>> RunAsync(string key, string? folder, CancellationToken ct)
+    public async Task<IReadOnlyList<CheckPoint>> RunAsync(string key, string? folder, IReadOnlyList<string> tools, CancellationToken ct)
     {
         if (folder is null)
         {
@@ -35,6 +42,7 @@ internal sealed class ClaudeCheck(AgentSettings settings, AgentPaths paths, Sess
                 CheckPoint.NotChecked(CheckPoints.McpServers),
                 CheckPoint.NotChecked(CheckPoints.Angelia),
                 CheckPoint.NotChecked(CheckPoints.Plugins),
+                .. tools.Select(static t => CheckPoint.NotChecked(CheckPoints.ToolPrefix + t)),
             ];
         }
 
@@ -42,8 +50,12 @@ internal sealed class ClaudeCheck(AgentSettings settings, AgentPaths paths, Sess
         var servers = AskAsync(folder, ["mcp", "list", "--json"], ct);
         var list = AskAsync(folder, ["mcp", "list"], ct);
         var plugins = AskAsync(folder, ["plugin", "list", "--json"], ct);
-        await Task.WhenAll(status, servers, list, plugins).ConfigureAwait(false);
 
+        // A request that counts towards no limit, made as the active account, which is the one a session uses.
+        var github = tools.Any(IsGitHub) ? AskAsync("gh", folder, ["api", "--hostname", "github.com", "--silent", "rate_limit"], GitHubEnvironment, ct) : Task.FromResult<string?>(null);
+        await Task.WhenAll(status, servers, list, plugins, github).ConfigureAwait(false);
+
+        var signedIn = await github.ConfigureAwait(false) is not null;
         var known = await servers.ConfigureAwait(false) is { } output ? McpServer.ParseAll(output) : null;
         return
         [
@@ -52,6 +64,7 @@ internal sealed class ClaudeCheck(AgentSettings settings, AgentPaths paths, Sess
             Approval(key, known),
             Angelia(known, await list.ConfigureAwait(false) ?? ""),
             Installed(await plugins.ConfigureAwait(false)),
+            .. tools.Select(t => IsGitHub(t) ? GitHub(t, signedIn) : Connected(t, known)),
         ];
     }
 
@@ -116,6 +129,22 @@ internal sealed class ClaudeCheck(AgentSettings settings, AgentPaths paths, Sess
         && plugin.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String && id.GetString()!.StartsWith(name + "@", StringComparison.Ordinal)
         && plugin.TryGetProperty("enabled", out var enabled) && enabled.ValueKind == JsonValueKind.True;
 
+    private static bool IsGitHub(string tool) => string.Equals(tool, "github", StringComparison.OrdinalIgnoreCase);
+
+    private static CheckPoint GitHub(string tool, bool signedIn) =>
+        signedIn
+            ? CheckPoint.Ok(CheckPoints.ToolPrefix + tool)
+            : CheckPoint.Failed(
+                CheckPoints.ToolPrefix + tool,
+                "The GitHub CLI on this machine is not signed in to github.com, cannot reach it, or is not on the PATH of the agent. Run gh auth status there and solve what it says, or sign in with gh auth login.");
+
+    private static CheckPoint Connected(string tool, IReadOnlyList<McpServer>? servers) =>
+        servers?.Any(s => s.IsConnected && string.Equals(McpServer.ShortName(s.Name), McpServer.ShortName(tool), StringComparison.OrdinalIgnoreCase)) == true
+            ? CheckPoint.Ok(CheckPoints.ToolPrefix + tool)
+            : CheckPoint.Failed(
+                CheckPoints.ToolPrefix + tool,
+                $"Claude Code on this machine has no connected MCP server with the name {Names([tool])}. Run claude mcp list in the folder there to see the names and states, and add the server or sign in to it with /mcp.");
+
     private static string Names(string[] names)
     {
         var shown = string.Join(", ", names.Take(MaxNames).Select(static n =>
@@ -139,14 +168,22 @@ internal sealed class ClaudeCheck(AgentSettings settings, AgentPaths paths, Sess
     }
 
     /// <summary>What <c>claude</c> answers, or null when it fails or takes too long. It gets the folder of Claude Code that a session gets.</summary>
-    private async Task<string?> AskAsync(string folder, string[] arguments, CancellationToken ct)
+    private Task<string?> AskAsync(string folder, string[] arguments, CancellationToken ct) =>
+        AskAsync(
+            settings.Claude,
+            folder,
+            arguments,
+            new Dictionary<string, string?>(StringComparer.Ordinal) { [AgentPaths.ClaudeConfigDirVariable] = paths.ClaudeConfigDir },
+            ct);
+
+    /// <summary>What a command says, or null when it fails or takes too long.</summary>
+    private async Task<string?> AskAsync(string file, string folder, string[] arguments, IReadOnlyDictionary<string, string?> environment, CancellationToken ct)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(timings.Command);
         try
         {
-            var environment = new Dictionary<string, string?>(StringComparer.Ordinal) { [AgentPaths.ClaudeConfigDirVariable] = paths.ClaudeConfigDir };
-            return await Command.RunAsync(settings.Claude, arguments, folder, environment, deadline.Token).ConfigureAwait(false) is { Code: 0 } result ? result.Output : null;
+            return await Command.RunAsync(file, arguments, folder, environment, deadline.Token).ConfigureAwait(false) is { Code: 0 } result ? result.Output : null;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
