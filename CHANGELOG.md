@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.5](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.4.4...v0.4.5) (2027-01-01)
+
+
+### Features
+
+* let a hub check whether a session could start before it starts one ([#92](https://github.com/MarcelRoozekrans/Angelia.NET/issues/92)) ([e379133](https://github.com/MarcelRoozekrans/Angelia.NET/commit/e3791330ca6253c5105422832ca4ad07933f2191)), refs [#81](https://github.com/MarcelRoozekrans/Angelia.NET/issues/81)
+
 ## [0.4.4](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.4.3...v0.4.4) (2027-01-01)
 
 
