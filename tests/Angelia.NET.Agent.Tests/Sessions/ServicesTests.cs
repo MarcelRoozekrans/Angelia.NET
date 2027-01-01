@@ -108,6 +108,31 @@ public sealed class ServicesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_session_that_is_stopped_while_it_starts_is_reported_until_its_stop_had_its_turn()
+    {
+        _claude.Behave("exec sleep 600");
+        _api.Requests.Enqueue(Spawn(_a1));
+
+        await RunAsync(timings: StandIn.Timings with { Again = TimeSpan.FromMilliseconds(200), Start = TimeSpan.FromSeconds(30) }, test: async manager =>
+        {
+            await UntilAsync(() => _claude.WasStarted(_a1));
+
+            // Another start has the turn, so the stop has to wait with the worktree.
+            _claude.Hook("post-checkout", "touch \"$root/hook-runs\"\n" + StandIn.UntilReleased);
+            _api.Requests.Enqueue(Spawn(_a2));
+            await UntilAsync(() => File.Exists(Path.Combine(Path.GetDirectoryName(_claude.Claude)!, "hook-runs")));
+            _api.Requests.Enqueue(new FetchResponse([], [_a1]));
+            await UntilAsync(() => manager.Sessions.Any(s => string.Equals(s.Id, _a1, StringComparison.Ordinal) && s.Stopping));
+            int Starting() => _api.Reports.Count(r => string.Equals(r.Id, _a1, StringComparison.Ordinal) && string.Equals(r.Report.Status, "starting", StringComparison.Ordinal));
+            var count = Starting();
+            await UntilAsync(() => Starting() >= count + 3);
+
+            _claude.Release();
+            await UntilReportedAsync(_a1, "stopped");
+        });
+    }
+
+    [Fact]
     public async Task A_session_whose_process_ends_is_reported_as_stopped_without_a_request_and_leaves_nothing_behind()
     {
         _claude.Behave("setsid nohup sleep 601 > /dev/null 2>&1 &\n" + StandIn.Ready.Replace("exec sleep 600", StandIn.UntilReleased, StringComparison.Ordinal));

@@ -20,7 +20,7 @@ public readonly record struct ReportSessionCommand(string Machine, string Id, st
 /// <param name="Status">Starting, running, failed or stopped.</param>
 /// <param name="Link">The Remote Control link. Without it the link that was reported before stays.</param>
 /// <param name="Error">Why the session failed, for the hub.</param>
-/// <param name="WorktreeKept">Whether the worktree of a session that ended is still on the machine. An older agent makes none and leaves it out.</param>
+/// <param name="WorktreeKept">Whether the worktree of a session stayed on the machine when it ended. An older agent makes none and leaves it out.</param>
 public sealed record SessionReport(string Status, string? Link = null, string? Error = null, bool WorktreeKept = false)
 {
     public const int MaxLinkLength = 300;
@@ -90,7 +90,7 @@ public static class ReportSessionEndpoint
     public static void Map(IEndpointRouteBuilder endpoints) =>
         endpoints.MapWorkerPost(
             $"sessions/{{{IdParameter}}}",
-            "Report the status of a session on the machine, its Remote Control link, why it failed and whether its worktree is still there. The last report counts.",
+            "Report the status of a session on the machine, its Remote Control link, why it failed and whether its worktree stayed when it ended. The last report counts.",
             WorkerJsonContext.Default.SessionReport,
             Limits,
             static (context, machine, request) => context.RequestServices.GetRequiredService<IMediator>().Send(

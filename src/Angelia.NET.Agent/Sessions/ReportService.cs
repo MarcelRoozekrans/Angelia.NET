@@ -42,7 +42,7 @@ internal sealed class ReportService(
     }
 
     private static bool IsStarting(AgentSession session) =>
-        !session.OnlyToStop && !session.Stopping && string.Equals(session.State.Status, SessionStatus.Starting, StringComparison.Ordinal);
+        !session.OnlyToStop && string.Equals(session.State.Status, SessionStatus.Starting, StringComparison.Ordinal);
 
     /// <summary>Reports one session, and returns what went wrong, or null.</summary>
     private async Task<string?> ReportAsync(AgentSession session, CancellationToken stoppingToken)

@@ -94,6 +94,7 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(timings.Worktree);
         var token = deadline.Token;
+        var made = false;
         try
         {
             if (await CommonFolderAsync(id, folder, token).ConfigureAwait(false) is not { } common
@@ -102,17 +103,27 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
                 return Result<string, string>.Failure($"The folder '{key}' is not in a git clone, so the session cannot get a worktree of its own.");
             }
 
-            return await InTurnAsync(
+            var result = await InTurnAsync(
                 common,
                 deadline,
                 async () => await FetchAsync(id, folder, token).ConfigureAwait(false) is { } commit
                     ? await AddAsync(id, key, folder, common, commit, prefix, token).ConfigureAwait(false)
                     : Result<string, string>.Failure(
                         $"The default branch of the remote 'origin' of the folder '{key}' could not be fetched. The log of the agent on the machine has what git said.")).ConfigureAwait(false);
+            made = result.IsSuccess;
+            return result;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             return Result<string, string>.Failure($"Making a worktree of the folder '{key}' took too long.");
+        }
+        finally
+        {
+            // What could not be taken out of the way is left to the next run.
+            if (!made && !File.Exists(PathOf(id) + HalfMadeSuffix))
+            {
+                await DeleteAsync(id).ConfigureAwait(false);
+            }
         }
     }
 
@@ -270,9 +281,9 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
         }
         finally
         {
-            if (error is not null && await GiveUpAsync(id, common).ConfigureAwait(false))
+            if (error is not null)
             {
-                await DeleteAsync(id).ConfigureAwait(false);
+                await GiveUpAsync(id, common).ConfigureAwait(false);
             }
         }
     }
@@ -514,7 +525,7 @@ internal sealed class Worktrees(AgentPaths paths, SessionTimings timings, ILogge
     private string? Failed(string id, IReadOnlyList<string> arguments, CommandResult? result)
     {
         var error = result?.Error.Trim().ReplaceLineEndings(" | ") ?? "it cannot be started";
-        if (result is { Code: 0 })
+        if (result is { Code: 0, Whole: false })
         {
             error = "its answer was not complete";
         }

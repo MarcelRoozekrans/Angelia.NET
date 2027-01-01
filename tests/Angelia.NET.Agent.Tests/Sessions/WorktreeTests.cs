@@ -97,9 +97,9 @@ public sealed class WorktreeTests : IDisposable
     public async Task A_session_has_its_whole_time_for_a_worktree_once_it_is_its_turn()
     {
         _claude.Hook("post-checkout", "sleep 2");
-        var manager = Manager(timings: StandIn.Timings with { Worktree = TimeSpan.FromSeconds(3.5) });
+        var manager = Manager(timings: StandIn.Timings with { Worktree = TimeSpan.FromSeconds(5) });
         await manager.StartAsync(Request(_a1), Ct);
-        string[] ids = [.. Enumerable.Range(0, 3).Select(static _ => StandIn.NewId())];
+        string[] ids = [.. Enumerable.Range(0, 4).Select(static _ => StandIn.NewId())];
 
         // The last one waits longer than making a worktree may take, and so does the stop of the one that runs.
         var starts = ids.Select(id => manager.StartAsync(Request(id), Ct)).ToArray();
@@ -127,6 +127,7 @@ public sealed class WorktreeTests : IDisposable
         Assert.True(Directory.Exists(data));
         File.SetUnixFileMode(data, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         Assert.True(State(manager, _a1).WorktreeKept);
+        Assert.Contains(_log.Lines, static l => l.Contains("'data/'", StringComparison.Ordinal));
     }
 
     [Theory]

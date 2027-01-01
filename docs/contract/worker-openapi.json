@@ -457,7 +457,7 @@
         }
       ],
       "post": {
-        "summary": "Report the status of a session on the machine, its Remote Control link, why it failed and whether its worktree is still there. The last report counts.",
+        "summary": "Report the status of a session on the machine, its Remote Control link, why it failed and whether its worktree stayed when it ended. The last report counts.",
         "requestBody": {
           "required": true,
           "content": {
