@@ -108,31 +108,6 @@ public sealed class ServicesTests : IDisposable
     }
 
     [Fact]
-    public async Task A_session_that_is_stopped_while_it_starts_is_reported_until_its_stop_had_its_turn()
-    {
-        _claude.Behave("exec sleep 600");
-        _api.Requests.Enqueue(Spawn(_a1));
-
-        await RunAsync(timings: StandIn.Timings with { Again = TimeSpan.FromMilliseconds(200), Start = TimeSpan.FromSeconds(30) }, test: async manager =>
-        {
-            await UntilAsync(() => _claude.WasStarted(_a1));
-
-            // Another start has the turn, so the stop has to wait with the worktree.
-            _claude.Hook("post-checkout", "touch \"$root/hook-runs\"\n" + StandIn.UntilReleased);
-            _api.Requests.Enqueue(Spawn(_a2));
-            await UntilAsync(() => File.Exists(Path.Combine(Path.GetDirectoryName(_claude.Claude)!, "hook-runs")));
-            _api.Requests.Enqueue(new FetchResponse([], [_a1]));
-            await UntilAsync(() => manager.Sessions.Any(s => string.Equals(s.Id, _a1, StringComparison.Ordinal) && s.Stopping));
-            int Starting() => _api.Reports.Count(r => string.Equals(r.Id, _a1, StringComparison.Ordinal) && string.Equals(r.Report.Status, "starting", StringComparison.Ordinal));
-            var count = Starting();
-            await UntilAsync(() => Starting() >= count + 3);
-
-            _claude.Release();
-            await UntilReportedAsync(_a1, "stopped");
-        });
-    }
-
-    [Fact]
     public async Task A_session_whose_process_ends_is_reported_as_stopped_without_a_request_and_leaves_nothing_behind()
     {
         _claude.Behave("setsid nohup sleep 601 > /dev/null 2>&1 &\n" + StandIn.Ready.Replace("exec sleep 600", StandIn.UntilReleased, StringComparison.Ordinal));
@@ -146,7 +121,7 @@ public sealed class ServicesTests : IDisposable
         });
 
         Assert.Equal("stopped", _api.Reports.Last().Report.Status);
-        Assert.False(Directory.Exists(_claude.Worktree(_a1)));
+        Assert.True(Directory.Exists(_claude.Worktree(_a1)));
         Assert.Empty(StandIn.Processes(_a1));
     }
 
@@ -188,47 +163,6 @@ public sealed class ServicesTests : IDisposable
         Assert.Empty(StandIn.Processes(_a1));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_new_run_handles_the_worktrees_of_sessions_that_are_gone_and_leaves_those_that_run(bool changed)
-    {
-        _api.Requests.Enqueue(Spawn(_a1));
-        _api.Requests.Enqueue(Spawn(_a2));
-        await RunAsync(async _ =>
-        {
-            await UntilReportedAsync(_a1, "running");
-            await UntilReportedAsync(_a2, "running");
-        });
-        if (changed)
-        {
-            await File.WriteAllTextAsync(Path.Combine(_claude.Worktree(_a2), "new"), "", _cts.Token);
-        }
-
-        foreach (var pid in StandIn.Processes(_a2))
-        {
-            _ = Native.Kill(pid, Native.SigKill);
-        }
-
-        // The server does not say that it takes the session for running, so the agent has to see this by itself.
-        _api.Reports.Clear();
-        await RunAsync(async manager =>
-        {
-            await UntilAsync(() => manager.Sessions.All(s => !string.Equals(s.Id, _a2, StringComparison.Ordinal)));
-        });
-
-        Assert.Equal(changed, Assert.Single(_api.Reports, r => string.Equals(r.Id, _a2, StringComparison.Ordinal)).Report.WorktreeKept);
-        Assert.Equal(changed, Directory.Exists(_claude.Worktree(_a2)));
-        Assert.True(Directory.Exists(_claude.Worktree(_a1)));
-        Assert.NotEmpty(StandIn.Processes(_a1));
-
-        // Once the server knows, the next run has nothing to say about it.
-        _api.Reports.Clear();
-        await RunAsync(_ => UntilReportedAsync(_a1, "running"));
-        Assert.DoesNotContain(_api.Reports, r => string.Equals(r.Id, _a2, StringComparison.Ordinal));
-        Assert.Equal(changed, Directory.Exists(_claude.Worktree(_a2)));
-    }
-
     [Fact]
     public async Task A_session_that_was_starting_when_the_agent_ended_is_followed_to_its_start()
     {
@@ -265,7 +199,7 @@ public sealed class ServicesTests : IDisposable
             resultTimeout: TimeSpan.FromSeconds(60));
 
         Assert.Empty(StandIn.Processes(_a1));
-        Assert.False(Directory.Exists(_claude.Worktree(_a1)));
+        Assert.True(Directory.Exists(_claude.Worktree(_a1)));
         Assert.NotEmpty(StandIn.Processes(_a2));
     }
 

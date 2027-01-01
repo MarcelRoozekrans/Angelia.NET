@@ -67,15 +67,10 @@ internal static class Command
                 process.StandardInput.Close();
                 var output = new StringBuilder();
                 var error = new StringBuilder();
-                var whole = ReadAsync(process.StandardOutput, output);
-                var wholeError = ReadAsync(process.StandardError, error);
-                var read = Task.WhenAll(whole, wholeError);
+                var read = Task.WhenAll(ReadAsync(process.StandardOutput, output), ReadAsync(process.StandardError, error));
                 await process.WaitForExitAsync(ct).ConfigureAwait(false);
                 await Task.WhenAny(read, Task.Delay(Rest, ct)).ConfigureAwait(false);
-
-                // Asked before the output is taken: what comes in between may be missing in it.
-                var (isWhole, isErrorWhole) = (await IsWholeAsync(whole).ConfigureAwait(false), await IsWholeAsync(wholeError).ConfigureAwait(false));
-                return new CommandResult(process.ExitCode, Text(output), Text(error), isWhole, isErrorWhole);
+                return new CommandResult(process.ExitCode, Text(output), Text(error));
             }
             finally
             {
@@ -87,9 +82,6 @@ internal static class Command
         }
     }
 
-    /// <summary>Whether a stream was read to its end by now.</summary>
-    private static async Task<bool> IsWholeAsync(Task<bool> read) => read.IsCompletedSuccessfully && await read.ConfigureAwait(false);
-
     private static string Text(StringBuilder text)
     {
         lock (text)
@@ -98,8 +90,8 @@ internal static class Command
         }
     }
 
-    /// <summary>Reads to the end, and returns whether it got there.</summary>
-    private static async Task<bool> ReadAsync(StreamReader stream, StringBuilder text)
+    /// <summary>Reads what the command writes, as it comes.</summary>
+    private static async Task ReadAsync(StreamReader stream, StringBuilder text)
     {
         try
         {
@@ -111,13 +103,10 @@ internal static class Command
                     text.Append(buffer, 0, count);
                 }
             }
-
-            return true;
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException)
         {
             // The command has ended or was killed, and its streams with it.
-            return false;
         }
     }
 }

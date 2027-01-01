@@ -3,21 +3,19 @@ using Xunit;
 
 namespace Angelia.NET.Agent.Tests.Sessions;
 
-/// <summary>What a command that ended says about its output.</summary>
+/// <summary>How a command ends.</summary>
 public sealed class CommandTests
 {
     private static readonly Dictionary<string, string?> Nothing = new(StringComparer.Ordinal);
 
     [Fact]
-    public async Task An_output_that_something_still_holds_open_is_not_whole()
+    public async Task A_command_ends_although_something_that_it_left_behind_holds_its_output_open()
     {
-        var whole = await Command.RunAsync("/bin/sh", ["-c", "echo x"], "/", Nothing, CancellationToken.None);
-        var open = await Command.RunAsync("/bin/sh", ["-c", "sleep 3 & echo x"], "/", Nothing, CancellationToken.None);
+        var started = TimeProvider.System.GetTimestamp();
 
-        var openError = await Command.RunAsync("/bin/sh", ["-c", "sleep 3 > /dev/null & echo x"], "/", Nothing, CancellationToken.None);
+        var result = await Command.RunAsync("/bin/sh", ["-c", "sleep 20 & echo x; echo y >&2; exit 3"], "/", Nothing, CancellationToken.None);
 
-        Assert.Equal(new CommandResult(0, "x\n", "", Whole: true, ErrorWhole: true), whole);
-        Assert.Equal(new CommandResult(0, "x\n", "", Whole: false, ErrorWhole: false), open);
-        Assert.Equal(new CommandResult(0, "x\n", "", Whole: true, ErrorWhole: false), openError);
+        Assert.Equal(new CommandResult(3, "x\n", "y\n"), result);
+        Assert.InRange(TimeProvider.System.GetElapsedTime(started), TimeSpan.Zero, TimeSpan.FromSeconds(15));
     }
 }

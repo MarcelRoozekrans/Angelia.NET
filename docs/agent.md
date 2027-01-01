@@ -175,6 +175,17 @@ A good goal says what must be true at the end and how that shows, and has a limi
 
 A session that ended its task stays open until the hub stops it or the time-out passes. When you end `claude` yourself, the agent reports the session as stopped.
 
+## The worktree of a session
+
+Every session works in a git worktree of its own, `~/.local/state/angelia-agent/worktrees/<id>`, which starts at the latest commit of the default branch of `origin`. Your clone stays as it is, and what git does not track there is not in the worktree.
+
+The worktree stays after the session, and the agent never removes it. `list_sessions` says so, and the log of the agent has the path. To remove one:
+
+1. Look at what is in it, with `git status` and `git log HEAD --not --branches --remotes` in the folder. The second shows the commits that are on no branch. Those are lost with the worktree, so give them a branch with `git branch <name>` when you want to keep them. `git reflog` shows older ones, for example from before an amend.
+2. Run `git worktree remove --force <folder>` in the clone. `--force` also removes changes and untracked files.
+
+`git worktree list` in the clone shows all of them.
+
 ## When something is wrong
 
 | What you see | What it means |
@@ -188,7 +199,7 @@ A session that ended its task stays open until the hub stops it or the time-out 
 
 ## Remove it
 
-Stop your sessions first. Then look in `~/.local/state/angelia-agent/worktrees`: a folder there is the git worktree of a session with something in it that would be lost, such as changes, or one where that is not certain; the log of the agent says more. When in doubt, a worktree stays: also when the session was ever at a commit that is on no branch now, as after an amend, a rebase or a deleted branch, when git was told not to look at a file or has cleaned up with `git gc` in the meantime, or when a process could not be ended. `git reflog` in the folder shows those commits. After a clean-up, look as well in the file that `git rev-parse --git-path angelia-log` names, which has them up to the first clean-up; one that git dropped in a later clean-up can be in neither. `git ls-files -v` marks those files with a small letter or an `S`. In a clone that keeps its refs in the format `reftable`, every worktree stays. A folder that ends in `.removed` holds nothing. Save what you want to keep, and remove each other one from its clone with `git worktree remove --force --force <folder>`, which also takes a locked one. Then:
+Stop your sessions first, and look at their worktrees as in "The worktree of a session": the last command below deletes every one that is left, with everything in it. After that, `git worktree prune` in each clone makes git forget them. Then:
 
 ```sh
 systemctl --user disable --now angelia-agent

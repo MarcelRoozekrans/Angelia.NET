@@ -71,14 +71,13 @@ internal sealed class SessionManager(
             }
 
             // What did start must not stay behind.
-            var ended = true;
             if (session.Pid != 0)
             {
-                ended = await SessionProcesses.EndAsync(session.Id, session.Pid, ct).ConfigureAwait(false);
+                await SessionProcesses.EndAsync(session.Id, session.Pid, ct).ConfigureAwait(false);
                 await tmux.CloseAsync(session.Id, ct).ConfigureAwait(false);
             }
 
-            Fail(session, error, ended ? await SettleAsync(session.Id, ct).ConfigureAwait(false) : worktrees.Keep(session.Id));
+            Fail(session, error);
         }
         finally
         {
@@ -181,8 +180,8 @@ internal sealed class SessionManager(
     }
 
     /// <summary>
-    /// Stops a session: ends every process of it, closes its window and removes its worktree when nothing in it would be
-    /// lost. An id that this machine has no process for is simply gone, so it is reported as stopped.
+    /// Stops a session: ends every process of it and closes its window. Its worktree stays. An id that this machine has no
+    /// process for is simply gone, so it is reported as stopped.
     /// </summary>
     public async Task StopAsync(string id, CancellationToken ct)
     {
@@ -213,11 +212,7 @@ internal sealed class SessionManager(
             if (await SessionProcesses.EndAsync(id, session.Pid, ct).ConfigureAwait(false))
             {
                 await tmux.CloseAsync(id, ct).ConfigureAwait(false);
-                session.State = session.State with
-                {
-                    Status = SessionStatus.Stopped,
-                    WorktreeKept = await SettleAsync(id, ct).ConfigureAwait(false),
-                };
+                session.State = session.State with { Status = SessionStatus.Stopped, WorktreeKept = worktrees.IsThere(id) };
                 AgentLog.SessionStopped(logger, id);
             }
             else
@@ -246,11 +241,7 @@ internal sealed class SessionManager(
         {
             if (string.Equals(session.State.Status, SessionStatus.Starting, StringComparison.Ordinal))
             {
-                // With a process, something can still be working in the worktree.
-                Fail(
-                    session,
-                    "The agent could not start the session. Its log on the machine says why.",
-                    session.Pid == 0 ? await worktrees.SettleAsync(id, CancellationToken.None).ConfigureAwait(false) : worktrees.Keep(id));
+                Fail(session, "The agent could not start the session. Its log on the machine says why.");
             }
         }
         finally
@@ -259,28 +250,8 @@ internal sealed class SessionManager(
         }
     }
 
-    /// <summary>
-    /// The sessions that an earlier run of the agent did not finish with: they are gone, for example after a reboot, and
-    /// their worktree is still there. A stop settles that. Called after <see cref="TakeOverAsync"/>, which knows the ones
-    /// that still run.
-    /// </summary>
-    public IReadOnlyList<string> LeftBehind() => [.. worktrees.Unsettled().Where(id => IsId(id) && !_sessions.ContainsKey(id))];
-
     /// <summary>Forgets a session that ended and whose end the server knows.</summary>
-    public void Forget(AgentSession session)
-    {
-        // Without the mark the next run looks at the worktree again, and then it still has to know this.
-        if (!session.State.WorktreeKept || worktrees.MarkKept(session.Id))
-        {
-            tmux.ForgetLeftProcess(session.Id);
-        }
-
-        _sessions.TryRemove(session.Id, out _);
-    }
-
-    /// <summary>Removes the worktree of a session that has ended, unless something would be lost or may still use it. True when it stays.</summary>
-    private async Task<bool> SettleAsync(string id, CancellationToken ct) =>
-        tmux.HasLeftProcess(id) ? worktrees.Keep(id) : await worktrees.SettleAsync(id, ct).ConfigureAwait(false);
+    public void Forget(AgentSession session) => _sessions.TryRemove(session.Id, out _);
 
     /// <summary>The ids of the server are letters and digits. The id becomes a name in tmux and a file name.</summary>
     private static bool IsId(string id) => id.Length is > 0 and <= MaxIdLength && id.All(char.IsAsciiLetterOrDigit);
@@ -324,6 +295,9 @@ internal sealed class SessionManager(
             {
                 start.Token.ThrowIfCancellationRequested();
                 folder = await worktrees.CreateAsync(session.Id, request.Folder, prepared.Value.Folder, start.Token).ConfigureAwait(false);
+
+                // Also one that came just after the worktree was made keeps claude from starting.
+                start.Token.ThrowIfCancellationRequested();
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
@@ -405,10 +379,10 @@ internal sealed class SessionManager(
         return "The session did not get past its start dialogs. Start claude in the folder once and answer them.";
     }
 
-    private void Fail(AgentSession session, string error, bool worktreeKept = false)
+    private void Fail(AgentSession session, string error)
     {
         session.State = new SessionReport(
-            SessionStatus.Failed, Error: error.Length > MaxErrorLength ? error[..MaxErrorLength] : error, WorktreeKept: worktreeKept);
+            SessionStatus.Failed, Error: error.Length > MaxErrorLength ? error[..MaxErrorLength] : error, WorktreeKept: worktrees.IsThere(session.Id));
         AgentLog.SessionFailed(logger, session.Id, error);
     }
 }

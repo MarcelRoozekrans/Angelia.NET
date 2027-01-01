@@ -28,7 +28,7 @@ public readonly record struct ListSessionsQuery(string Owner, string? Machine) :
 /// <param name="ResultPosted">Whether its channel holds a result.</param>
 /// <param name="Link">Its Remote Control link, or null when the machine could not read one.</param>
 /// <param name="Error">Why it failed, or null.</param>
-/// <param name="WorktreeKept">Whether its worktree stayed on the machine when it ended, because something in it would be lost or because that is not certain.</param>
+/// <param name="WorktreeKept">Whether its worktree stayed on the machine when it ended.</param>
 public sealed record Session(
     string Id,
     string Machine,
@@ -87,7 +87,7 @@ public static class ListSessionsTool
                 "List the sessions you started with spawn_session, newest first, at most 100: id, machine, folder, name, " +
                 "status (starting, running, failed or stopped), start time, channel, whether a result was posted there, the " +
                 "Remote Control link when there is one, the error of a failed session, and whether the git worktree of a session " +
-                "stayed on the machine when it ended, because something in it would be lost, or because that is not certain.",
+                "stayed on the machine when it ended.",
             InputSchema = JsonElement.Parse("""
                 {
                   "type": "object",
