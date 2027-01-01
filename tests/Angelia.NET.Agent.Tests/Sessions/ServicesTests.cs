@@ -49,6 +49,28 @@ public sealed class ServicesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_check_is_answered_until_the_answer_arrives_or_nobody_waits_for_it()
+    {
+        _api.Answers.Enqueue(HttpStatusCode.BadGateway);
+        _api.Requests.Enqueue(new FetchResponse([], [], [new CheckRequest("first", "app", [])]));
+
+        await RunAsync(async manager =>
+        {
+            await UntilAsync(() => _api.Checks.Count == 2);
+            _api.Answers.Enqueue(HttpStatusCode.NotFound);
+            _api.Requests.Enqueue(new FetchResponse([], [], [new CheckRequest("second", "nope", ["x"])]));
+            await UntilAsync(() => _api.Checks.Count == 3);
+            await Task.Delay(500, _cts.Token);
+            Assert.Empty(manager.Sessions);
+        });
+
+        Assert.Equal("first first second", string.Join(' ', _api.Checks.Select(c => c.Id)));
+        Assert.Equal("folder failed", string.Join(' ', _api.Checks.Last().Report.Points.Where(p => p.Advice is not null && !p.Name.Equals("permission_mode", StringComparison.Ordinal)).Select(p => $"{p.Name} {p.Outcome}")));
+        Assert.Equal("tool:x", _api.Checks.Last().Report.Points[^1].Name);
+        Assert.Empty(_api.Reports);
+    }
+
+    [Fact]
     public async Task A_session_that_the_server_does_not_know_is_reported_once()
     {
         _api.Answers.Enqueue(HttpStatusCode.NotFound);

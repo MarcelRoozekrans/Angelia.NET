@@ -8,6 +8,7 @@ namespace Angelia.NET.Agent.Server;
 [JsonSerializable(typeof(FetchRequest))]
 [JsonSerializable(typeof(FetchResponse))]
 [JsonSerializable(typeof(SessionReport))]
+[JsonSerializable(typeof(CheckReport))]
 internal sealed partial class WorkerApiJsonContext : JsonSerializerContext
 {
 }

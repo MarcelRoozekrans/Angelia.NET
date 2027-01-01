@@ -13,18 +13,8 @@ namespace Angelia.NET.Features.SpawnSession;
 
 #pragma warning disable MA0048 // Vertical-slice convention: request, handler, result and tool co-located.
 
-/// <summary>
-/// Asks the agent on <see cref="Machine"/> to start a session in the folder with the key <see cref="Folder"/>, for the
-/// token subject <see cref="Owner"/>. Exactly one of <see cref="Goal"/> and <see cref="Prompt"/> is set.
-/// </summary>
-public readonly record struct SpawnSessionCommand(
-    string Machine,
-    string Folder,
-    string? Name,
-    string? Goal,
-    string? Prompt,
-    string Owner)
-    : IRequest<Result<SpawnSessionResult, string>>;
+/// <summary>Asks the agent on a machine to start the session of <see cref="Request"/>, for the token subject <see cref="Owner"/>.</summary>
+public readonly record struct SpawnSessionCommand(SessionRequest Request, string Owner) : IRequest<Result<SpawnSessionResult, string>>;
 
 /// <param name="Id">The session's id, for <c>stop_session</c>.</param>
 /// <param name="Channel">The channel the session posts on, and nobody else is given.</param>
@@ -42,31 +32,19 @@ public sealed partial class SpawnSessionHandler(
 
     public async ValueTask<Result<SpawnSessionResult, string>> Handle(SpawnSessionCommand cmd, CancellationToken ct)
     {
-        if (Refusal(cmd) is { } refusal)
+        var request = cmd.Request;
+        var found = request.FindMachine(machines);
+        if (!found.IsSuccess)
         {
-            return Result<SpawnSessionResult, string>.Failure(refusal);
+            return Result<SpawnSessionResult, string>.Failure(found.Error);
         }
 
-        if (machines.Find(cmd.Machine) is not { } machine)
-        {
-            return Result<SpawnSessionResult, string>.Failure($"There is no machine '{cmd.Machine}'. list_machines shows the machines.");
-        }
-
-        if (!machine.Online)
-        {
-            return Result<SpawnSessionResult, string>.Failure($"The machine '{machine.Name}' is offline, so nothing was started.");
-        }
-
-        if (!machine.Folders.Contains(cmd.Folder, StringComparer.Ordinal))
-        {
-            return Result<SpawnSessionResult, string>.Failure(
-                $"The machine '{machine.Name}' has no folder '{cmd.Folder}'. Its folders are: {string.Join(", ", machine.Folders)}.");
-        }
+        var machine = found.Value;
 
         // The id is random, so the channel of a session cannot be guessed from that of another.
         var id = RandomNumberGenerator.GetHexString(16, lowercase: true);
         var channel = "session-" + id;
-        var name = cmd.Name ?? $"{cmd.Folder}-{id[..6]}";
+        var name = request.Name ?? $"{request.Folder}-{id[..6]}";
         using (await gate.EnterAsync(ct).ConfigureAwait(false))
         {
             await lifecycle.ExpireAsync(ct).ConfigureAwait(false);
@@ -77,7 +55,7 @@ public sealed partial class SpawnSessionHandler(
             }
 
             // Not cancelled halfway, because then nobody would know whether there is a request.
-            await InsertAsync(id, cmd.Owner, machine.Name, cmd.Folder, name, cmd.Goal, cmd.Prompt, channel, CancellationToken.None).ConfigureAwait(false);
+            await InsertAsync(id, cmd.Owner, machine.Name, request.Folder, name, request.Goal, request.Prompt, channel, CancellationToken.None).ConfigureAwait(false);
         }
 
         workers.Notify(machine.Name);
@@ -112,15 +90,6 @@ public sealed partial class SpawnSessionHandler(
 
     private static bool IsStarting(SessionState state) => string.Equals(state.Status, SessionStatus.Starting, StringComparison.Ordinal);
 
-    private static string? Refusal(SpawnSessionCommand cmd) => (cmd.Goal, cmd.Prompt) switch
-    {
-        (null, null) => "Give a 'goal' or a 'prompt'.",
-        (not null, not null) => "Give a 'goal' or a 'prompt', not both.",
-        ({ } goal, null) => SessionText.CheckGoal(goal),
-        (null, { } prompt) => SessionText.CheckPrompt(prompt),
-    }
-    ?? (cmd.Name is null ? null : SessionText.CheckName(cmd.Name));
-
     [Command("SELECT count(*) FROM sessions WHERE machine = @machine AND status IN ('starting', 'running')", Kind = CommandKind.Scalar)]
     private partial Task<long> CountActiveAsync(string machine, CancellationToken ct);
 
@@ -134,8 +103,6 @@ public sealed partial class SpawnSessionHandler(
 
 public static class SpawnSessionTool
 {
-    private static readonly string[] Arguments = ["machine", "folder", "name", "goal", "prompt"];
-
     public static McpTool Tool { get; } = new(
         new Tool
         {
@@ -146,20 +113,7 @@ public static class SpawnSessionTool
                 "and its channel. The session posts one message there that starts with 'Result: done', 'Result: failed' or " +
                 "'Result: blocked'; with a prompt it can post one that starts with 'Waiting:' and a question first. Listen " +
                 "with wait on that channel, check list_sessions when nothing comes, and call stop_session when the work is done.",
-            InputSchema = JsonElement.Parse($$"""
-                {
-                  "type": "object",
-                  "properties": {
-                    "machine": { "type": "string", "description": "The name of an online machine." },
-                    "folder": { "type": "string", "description": "The key of one of the machine's folders." },
-                    "name": { "type": "string", "description": "The name of the session in the Claude app. Without it the server makes one from the folder.", "maxLength": {{SessionText.MaxName}} },
-                    "goal": { "type": "string", "description": "The condition the session works towards. It must be something the session can show, and can hold a limit such as 'or stop after 20 turns'.", "maxLength": {{SessionText.MaxGoal}} },
-                    "prompt": { "type": "string", "description": "A task the session does once. It must not start with '/'.", "maxLength": {{SessionText.MaxPrompt}} }
-                  },
-                  "required": ["machine", "folder"],
-                  "additionalProperties": false
-                }
-                """),
+            InputSchema = JsonElement.Parse(SessionRequest.Schema("check_session looks at them; this tool takes them and does nothing with them yet.")),
         },
         InvokeAsync,
         SpawnClientsOnly: true);
@@ -168,14 +122,7 @@ public static class SpawnSessionTool
         IServiceProvider services, IDictionary<string, JsonElement>? arguments, ToolCaller caller, CancellationToken ct)
     {
         var args = new ToolArguments(arguments);
-        args.AllowOnly(Arguments);
-        var command = new SpawnSessionCommand(
-            args.RequiredString("machine"),
-            args.RequiredString("folder"),
-            args.OptionalString("name"),
-            args.OptionalString("goal"),
-            args.OptionalString("prompt"),
-            caller.RequiredSubject);
+        var command = new SpawnSessionCommand(SessionRequest.Read(args), caller.RequiredSubject);
         if (args.HasErrors)
         {
             return ToolResults.Error(args.Errors);

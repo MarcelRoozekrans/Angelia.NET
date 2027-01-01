@@ -178,3 +178,10 @@ So these commands run nothing from a folder that is not trusted.
 ### `claude plugin list --json`
 
 It prints one JSON array, with exit code 0. Each entry has an `id`, which is the name, an `@` and the marketplace, and `enabled`. A plugin that is installed for one project is in the list everywhere, but is `enabled` only in that project and, when it was installed with `--scope local`, in the worktrees of it. One that is turned off with `claude plugin disable` has `"enabled": false`.
+
+### `gh auth status --hostname github.com`
+
+Observed with `gh` 2.102.0. It is not a command of Claude Code, but a check asks it the same way.
+
+* With a working sign-in it ends with 0.
+* Without a sign-in, with a token that GitHub refuses, and when GitHub cannot be reached it ends with 1. The agent cannot tell these apart by the exit code, and does not read the output, because it holds account data.

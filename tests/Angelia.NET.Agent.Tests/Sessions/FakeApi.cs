@@ -15,6 +15,8 @@ internal sealed class FakeApi : IWorkerApi
 
     public ConcurrentQueue<(string Id, SessionReport Report)> Reports { get; } = new();
 
+    public ConcurrentQueue<(string Id, CheckReport Report)> Checks { get; } = new();
+
     /// <summary>The status that the next reports get. Without one a report is fine.</summary>
     public ConcurrentQueue<HttpStatusCode> Answers { get; } = new();
 
@@ -48,6 +50,12 @@ internal sealed class FakeApi : IWorkerApi
     public Task<UnitResult<HttpError>> ReportAsync(string machine, string id, SessionReport body, CancellationToken ct)
     {
         Reports.Enqueue((id, body));
+        return Task.FromResult(Answers.TryDequeue(out var status) ? UnitResult<HttpError>.Failure(Error(status)) : UnitResult<HttpError>.Success());
+    }
+
+    public Task<UnitResult<HttpError>> AnswerAsync(string machine, string id, CheckReport body, CancellationToken ct)
+    {
+        Checks.Enqueue((id, body));
         return Task.FromResult(Answers.TryDequeue(out var status) ? UnitResult<HttpError>.Failure(Error(status)) : UnitResult<HttpError>.Success());
     }
 

@@ -35,6 +35,9 @@ internal static partial class AgentLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Session {Id} is stopped")]
     public static partial void SessionStopped(ILogger logger, string id);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A check was not answered: {Problem}")]
+    public static partial void CheckNotAnswered(ILogger logger, string problem);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "Session {Id} has a process that cannot be ended")]
     public static partial void SessionNotStopped(ILogger logger, string id);
 

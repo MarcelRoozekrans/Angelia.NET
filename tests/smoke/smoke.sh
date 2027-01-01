@@ -78,7 +78,7 @@ echo "ok: initialize"
 
 tools="$(rpc '{"jsonrpc":"2.0","id":2,"method":"tools/list"}')"
 names="$(jq -r '[.result.tools[].name] | sort | join(",")' <<< "$tools")"
-[ "$names" = ack,inbox,list_channels,list_machines,list_sessions,post,read,send,spawn_session,stop_session,wait ] || fail "tools/list gave '$names'"
+[ "$names" = ack,check_session,inbox,list_channels,list_machines,list_sessions,post,read,send,spawn_session,stop_session,wait ] || fail "tools/list gave '$names'"
 echo "ok: tools/list"
 
 # The path form of v0.1 is removed: the secret in the path gets 401. The URL holds the secret, so curl gets it from

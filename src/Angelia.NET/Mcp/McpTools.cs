@@ -1,4 +1,5 @@
 using Angelia.NET.Features.Ack;
+using Angelia.NET.Features.CheckSession;
 using Angelia.NET.Features.Inbox;
 using Angelia.NET.Features.ListChannels;
 using Angelia.NET.Features.ListMachines;
@@ -30,6 +31,7 @@ public static class McpTools
         InboxTool.Tool,
         AckTool.Tool,
         ListMachinesTool.Tool,
+        CheckSessionTool.Tool,
         SpawnSessionTool.Tool,
         ListSessionsTool.Tool,
         StopSessionTool.Tool,

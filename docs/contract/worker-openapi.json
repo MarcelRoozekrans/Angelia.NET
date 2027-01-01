@@ -10,6 +10,133 @@
     }
   ],
   "paths": {
+    "/workers/{machine}/checks/{id}": {
+      "parameters": [
+        {
+          "name": "machine",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Answer a check: every point that the agent looked at, with its outcome, ok, failed or not_checked, and for a failed one what to do. A check can be answered once, while the hub waits for it.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "points": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "type": "string"
+                        },
+                        "advice": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "default": null
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "outcome"
+                      ]
+                    },
+                    "minItems": 1,
+                    "maxItems": 50
+                  }
+                },
+                "required": [
+                  "points"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "400": {
+            "description": "The request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No worker key."
+          },
+          "403": {
+            "description": "The key of another machine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This machine has nothing with that id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/workers/{machine}/heartbeat": {
       "parameters": [
         {
@@ -150,7 +277,7 @@
         }
       ],
       "post": {
-        "summary": "Take the open requests for the machine: sessions to start and sessions to stop. Each request is handed out once. Waits up to timeout_seconds, from 0 to 50, when there is none.",
+        "summary": "Take the open requests for the machine: sessions to start, sessions to stop and checks to do. Each request is handed out once. Waits up to timeout_seconds, from 0 to 50, when there is none.",
         "requestBody": {
           "required": true,
           "content": {
@@ -224,11 +351,37 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "check": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "folder": {
+                            "type": "string"
+                          },
+                          "tools": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "folder",
+                          "tools"
+                        ]
+                      }
                     }
                   },
                   "required": [
                     "spawn",
-                    "stop"
+                    "stop",
+                    "check"
                   ]
                 }
               }
@@ -382,7 +535,7 @@
             }
           },
           "404": {
-            "description": "This machine has no such session.",
+            "description": "This machine has nothing with that id.",
             "content": {
               "application/json": {
                 "schema": {

@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Angelia.NET.Features.Ack;
+using Angelia.NET.Features.CheckSession;
 using Angelia.NET.Features.Inbox;
 using Angelia.NET.Features.ListChannels;
 using Angelia.NET.Features.ListMachines;
@@ -27,6 +28,7 @@ namespace Angelia.NET.Common;
 [JsonSerializable(typeof(InboxResult))]
 [JsonSerializable(typeof(AckResult))]
 [JsonSerializable(typeof(ListMachinesResult))]
+[JsonSerializable(typeof(CheckSessionResult))]
 [JsonSerializable(typeof(SpawnSessionResult))]
 [JsonSerializable(typeof(StopSessionResult))]
 [JsonSerializable(typeof(ListSessionsResult))]

@@ -23,7 +23,7 @@ public sealed class ClaudeCheckTests : IDisposable
     [Fact]
     public async Task A_machine_that_is_ready_has_every_point_in_order()
     {
-        var points = await new SessionCheck(Settings(), new FolderCheck(Settings(), new FolderTrust(_claude.Paths), StandIn.Timings), Check()).RunAsync("app", _cts.Token);
+        var points = await new SessionCheck(Settings(), new FolderCheck(Settings(), new FolderTrust(_claude.Paths), StandIn.Timings), Check()).RunAsync("app", [], _cts.Token);
 
         Assert.Equal(
             "folder, folder_trust, git_clone, git_remote, claude_sign_in, permission_mode, mcp_servers, angelia, plugins",
@@ -34,10 +34,10 @@ public sealed class ClaudeCheckTests : IDisposable
     [Fact]
     public async Task Without_the_folder_only_the_permission_mode_is_checked()
     {
-        var points = await new SessionCheck(Settings("plan"), new FolderCheck(Settings(), new FolderTrust(_claude.Paths), StandIn.Timings), Check("plan")).RunAsync("docs", _cts.Token);
+        var points = await new SessionCheck(Settings("plan"), new FolderCheck(Settings(), new FolderTrust(_claude.Paths), StandIn.Timings), Check("plan")).RunAsync("docs", ["github", "x"], _cts.Token);
 
         Assert.Equal("folder, permission_mode", string.Join(", ", points.Where(p => string.Equals(p.Outcome, "failed", StringComparison.Ordinal)).Select(p => p.Name)));
-        Assert.Equal(7, points.Count(p => string.Equals(p.Outcome, "not_checked", StringComparison.Ordinal)));
+        Assert.Equal(9, points.Count(p => string.Equals(p.Outcome, "not_checked", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public sealed class ClaudeCheckTests : IDisposable
         _claude.Trust();
         _claude.Answer("auth status", """{"loggedIn":false}""", 1);
 
-        var points = await new SessionCheck(Settings(), new FolderCheck(Settings(), new FolderTrust(_claude.Paths), StandIn.Timings), Check()).RunAsync("app", _cts.Token);
+        var points = await new SessionCheck(Settings(), new FolderCheck(Settings(), new FolderTrust(_claude.Paths), StandIn.Timings), Check()).RunAsync("app", [], _cts.Token);
 
         Assert.Equal(
             "folder ok, folder_trust failed, git_clone ok, git_remote not_checked, claude_sign_in failed, permission_mode ok, mcp_servers ok, angelia ok, plugins ok",
@@ -169,6 +169,62 @@ public sealed class ClaudeCheckTests : IDisposable
         Assert.DoesNotContain(await RunAsync(), p => p.Advice is not null);
     }
 
+    [Fact]
+    public async Task A_tool_is_a_connected_server_with_that_name_whatever_its_case()
+    {
+        _claude.Answer("mcp list --json", """
+            {"name":"angelia","type":"http","displayUrl":"http://localhost/mcp","state":"connected"}
+            {"name":"claude.ai My Mail","type":"claudeai-proxy","state":"connected"}
+            {"name":"Tracker","type":"stdio","state":"connected"}
+            {"name":"claude.ai Calendar","type":"claudeai-proxy","state":"needs-auth"}
+            """);
+
+        var points = await Check().RunAsync("app", _claude.Folder, ["my mail", "claude.ai MY MAIL", "tracker", "calendar", "track", "$(touch pwned)", "--help"], _cts.Token);
+
+        Assert.Equal(
+            "tool:my mail ok, tool:claude.ai MY MAIL ok, tool:tracker ok, tool:calendar failed, tool:track failed, tool:$(touch pwned) failed, tool:--help failed",
+            Outcomes([.. points.Skip(5)]));
+        Assert.Contains("the name calendar.", points[8].Advice, StringComparison.Ordinal);
+        Assert.Equal("", StandIn.Git(_claude.Folder, "status", "--porcelain"));
+    }
+
+    [Theory]
+    [InlineData("exit 0", true)]
+    [InlineData("exit 1", false)]
+    [InlineData("sleep 600", false)]
+    [InlineData(null, false)]
+    public async Task GitHub_is_in_order_when_gh_is_signed_in(string? script, bool ok)
+    {
+        // A PATH with nothing but a stand-in for gh, and what that needs.
+        var bin = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(_claude.Claude)!, "bin")).FullName;
+        foreach (var command in new[] { "cat", "sleep" })
+        {
+            File.CreateSymbolicLink(Path.Combine(bin, command), "/bin/" + command);
+        }
+
+        if (script is not null)
+        {
+            var gh = Path.Combine(bin, "gh");
+            await File.WriteAllTextAsync(gh, $"#!/bin/bash\n[ \"$*\" = 'auth status --hostname github.com' ] || exit 9\n{script}\n", _cts.Token);
+            File.SetUnixFileMode(gh, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        var path = Environment.GetEnvironmentVariable("PATH");
+        Environment.SetEnvironmentVariable("PATH", bin);
+        IReadOnlyList<CheckPoint> points;
+        try
+        {
+            points = await Check(timings: StandIn.Timings with { Command = TimeSpan.FromSeconds(2) }).RunAsync("app", _claude.Folder, ["GitHub"], _cts.Token);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", path);
+        }
+
+        Assert.Equal("tool:GitHub " + (ok ? "ok" : "failed"), Outcomes([points[5]]));
+        Assert.Equal(!ok, points[5].Advice?.Contains("gh auth login", StringComparison.Ordinal) ?? false);
+    }
+
     [Theory]
     [InlineData("exit 1")]
     [InlineData("echo 'not JSON'")]
@@ -192,7 +248,7 @@ public sealed class ClaudeCheckTests : IDisposable
         }
 
         var clock = Stopwatch.StartNew();
-        var points = await Check(timings: StandIn.Timings with { Command = TimeSpan.FromSeconds(2) }).RunAsync("app", _claude.Folder, _cts.Token);
+        var points = await Check(timings: StandIn.Timings with { Command = TimeSpan.FromSeconds(2) }).RunAsync("app", _claude.Folder, [], _cts.Token);
 
         Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(5));
         Assert.Equal("claude_sign_in failed, permission_mode ok, mcp_servers failed, angelia failed, plugins failed", Outcomes(points));
@@ -225,7 +281,7 @@ public sealed class ClaudeCheckTests : IDisposable
         Environment.SetEnvironmentVariable("TMUX", "/nowhere,1,0");
         try
         {
-            await new ClaudeCheck(Settings(), _claude.Paths with { ClaudeConfigDir = claudeConfigDir }, StandIn.Timings).RunAsync("app", _claude.Folder, _cts.Token);
+            await new ClaudeCheck(Settings(), _claude.Paths with { ClaudeConfigDir = claudeConfigDir }, StandIn.Timings).RunAsync("app", _claude.Folder, [], _cts.Token);
         }
         finally
         {
@@ -249,7 +305,7 @@ public sealed class ClaudeCheckTests : IDisposable
 
     private ClaudeCheck Check(string mode = "auto", SessionTimings? timings = null) => new(Settings(mode), _claude.Paths, timings ?? StandIn.Timings);
 
-    private Task<IReadOnlyList<CheckPoint>> RunAsync(string mode = "auto") => Check(mode).RunAsync("app", _claude.Folder, _cts.Token);
+    private Task<IReadOnlyList<CheckPoint>> RunAsync(string mode = "auto") => Check(mode).RunAsync("app", _claude.Folder, [], _cts.Token);
 
     /// <summary>The advice of the one point that failed, which must be <paramref name="name"/>.</summary>
     private async Task<string> OnlyFailureAsync(string name, string mode = "auto")
