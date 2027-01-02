@@ -9,7 +9,7 @@
 * **Linux on x64 with glibc 2.39 or newer**, such as Debian 13 or Ubuntu 24.04, with systemd and **tmux**.
 * **Claude Code, signed in to claude.ai.** Run `claude auth login` and sign in with your account. Remote Control does not work with an API key or a token from `claude setup-token`.
 * **Angelia connected in Claude Code**, so a session can post its result. Either the claude.ai connector of your account or a server added with `claude mcp add --scope user`; see [Configuring each client](hosting.md#configuring-each-client). Sign in to it once, and check with `/mcp` that it is connected.
-* **Permission to post.** Allow the tool in `~/.claude/settings.json`, with the name the server has on this machine. Without it the post is refused or stands still at a permission that nobody gives, also in the mode `auto`, and the hub hears nothing:
+* **Permission to post.** Allow the tool in `~/.claude/settings.json`, with the name the server has on this machine. Without it the post can be refused, also in the mode `auto`, and then the hub hears nothing:
 
   ```json
   { "permissions": { "allow": ["mcp__angelia__post"] } }
@@ -25,6 +25,8 @@
   claude plugin install ci-watch
   claude plugin install coderabbit-merge
   ```
+
+  Their hooks run `node`, so that must be on the `PATH` of the service in step 5 below. One that a version manager such as nvm put in your home folder is not. The check does not see this one either.
 
 * **A git clone** for every folder that you want to offer. The folder is the clone or a folder in it. Its remote `origin` must have a default branch, and the agent must be able to reach it without a question, so with a key or a saved sign-in that works from a user service. `git ls-remote --symref origin HEAD` in the folder shows both.
 
@@ -233,9 +235,10 @@ A good goal says what must be true at the end and how that shows, and has a limi
 
 Also when every point is in order, some things can still go wrong, because the check does not look at them:
 
-* **Permission to post.** Without the rule in [What the machine needs first](#what-the-machine-needs-first) the result of the session does not arrive.
-* **The latest default branch of `origin`.** The check looks at your clone. When the folder is not on that branch, no worktree can be made for it. When that branch has an MCP server that your clone does not have yet, the session stops at its start dialogs.
-* **The mode `bypassPermissions`** that you never accepted by hand also stops a session at its start dialogs.
+* **Permission to post.** Without the rule in [What the machine needs first](#what-the-machine-needs-first) the result of the session may not arrive.
+* **`node` on the `PATH` of the service.** Without it the hooks of the plugins do not run, and the session misses the rules of `unattended`. It still cannot ask anything.
+* **The latest default branch of `origin`.** The check looks at your clone, whatever branch that is on. When you offer a folder in the clone that the default branch does not have, no worktree can be made for it. When the default branch has an MCP server that your clone does not have yet, the session stops at its start dialogs.
+* **The mode `bypassPermissions`** that you never accepted by hand can also stop a session at its start dialogs.
 * **The number of sessions.** `spawn_session` refuses one above `max_sessions`.
 * **The task.** Whether it is clear is up to you and the hub.
 
@@ -266,7 +269,7 @@ The worktree stays after the session, and the agent never removes it. `list_sess
 | `spawn_session` says that the machine is not ready | It names every point that failed, with what to do about it. Nothing was started. Solve them all on the machine and start again. [The points of the check](#the-points-of-the-check) says more about each. |
 | `check_session` says that the machine did not answer in time | The agent is older than the server and does not know the check, or it is busy or gone. Look at `journalctl --user -u angelia-agent`, and [upgrade](#upgrade) the agent. |
 | `spawn_session` says that the session did not get past its start dialogs | Run `claude` in that folder, with the latest default branch of `origin` in it, and answer what it asks, such as a new MCP server. |
-| A session runs, but no result comes | Open it through Remote Control. It may stand still at a permission, the post may have been refused because the tool is not in your allow rules, or Angelia is not connected in Claude Code there. |
+| A session runs, but no result comes | Open it through Remote Control. The post may have been refused because the tool is not in your allow rules, or Angelia is not connected in Claude Code there. |
 | The tools for machines are refused in your chat | The client id of its connector is not in `Angelia__Spawn__AllowedClients`. |
 
 ## Remove it
