@@ -205,8 +205,7 @@ public sealed class ClaudeCheckTests : IDisposable
         if (script is not null)
         {
             var gh = Path.Combine(bin, "gh");
-            await File.WriteAllTextAsync(gh, $"#!/bin/bash\n[ \"$*\" = 'api --hostname github.com --silent rate_limit' ] || exit 9\n{script}\n", _cts.Token);
-            File.SetUnixFileMode(gh, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            StandIn.WriteCommand(gh, $"#!/bin/bash\n[ \"$*\" = 'api --hostname github.com --silent rate_limit' ] || exit 9\n{script}\n");
         }
 
         var path = Environment.GetEnvironmentVariable("PATH");
