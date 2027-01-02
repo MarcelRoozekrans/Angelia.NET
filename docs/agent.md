@@ -9,7 +9,7 @@
 * **Linux on x64 with glibc 2.39 or newer**, such as Debian 13 or Ubuntu 24.04, with systemd and **tmux**.
 * **Claude Code, signed in to claude.ai.** Run `claude auth login` and sign in with your account. Remote Control does not work with an API key or a token from `claude setup-token`.
 * **Angelia connected in Claude Code**, so a session can post its result. Either the claude.ai connector of your account or a server added with `claude mcp add --scope user`; see [Configuring each client](hosting.md#configuring-each-client). Sign in to it once, and check with `/mcp` that it is connected.
-* **Permission to post.** Allow the tool in `~/.claude/settings.json`, with the name the server has on this machine. Without it the post waits for your answer or is refused, also in the mode `auto`, and the hub hears nothing:
+* **Permission to post.** Allow the tool in `~/.claude/settings.json`, with the name the server has on this machine. Without it the post is refused or stands still at a permission that nobody gives, also in the mode `auto`, and the hub hears nothing:
 
   ```json
   { "permissions": { "allow": ["mcp__angelia__post"] } }
@@ -32,7 +32,7 @@
 
 * **A permission mode that does not ask**, which is a setting of the agent: see [The permission mode](#the-permission-mode).
 
-The agent checks these before every start, and [The points of the check](#the-points-of-the-check) says what to do about each one that fails. The server must be at least the version of the agent; see [Upgrade](#upgrade).
+The agent checks most of these before every start, and [The points of the check](#the-points-of-the-check) says what to do about each one that fails. The server must be at least the version of the agent; see [Upgrade](#upgrade).
 
 ## Install it
 
@@ -151,7 +151,7 @@ Two agents for one account share their files. Run one agent per account.
 
 ## The permission mode
 
-A session that a hub starts has nobody in front of it. A goal keeps the session working, but it approves nothing: when Claude Code asks for permission, the session stands still until someone answers it through Remote Control. So the mode decides what happens unattended:
+A session that a hub starts has nobody in front of it. A goal keeps the session working, but it approves nothing: with a mode that asks for permission, the session would stand still at the first question. So the mode decides what happens unattended:
 
 * `auto` lets Claude Code decide for itself which actions are safe, and does not stop to ask. It suits goals.
 * `dontAsk` never asks: it refuses everything that your allow rules do not name. It is the strictest mode that still works unattended, when those rules cover the work.
@@ -166,7 +166,7 @@ A hub cannot choose or change the mode. Your own allow and deny rules in `~/.cla
 * **What a session can reach.** It runs as your Linux user, with everything that user can read, change and run. The folder is where it starts, not a wall around it. For a real boundary, run the agent under an account of its own.
 * **What the text of a hub can do.** It reaches the session as a task and nothing else: not as an option of `claude`, a shell command or another slash command. It is still an instruction to an agent with your rights, so allow only clients that you trust.
 * **Why a session cannot start others.** Otherwise one bad instruction, for example in a web page that a session reads, could start sessions on all your machines. Two things prevent it. Claude Code signs in to Angelia with a client id of its own, `angelia-claude-code`, which is not in the list. And because a session can also use the claude.ai connector of your account, which has the client id of a chat, the agent starts every session with the five tools for machines turned off. That stops a session that follows a bad instruction with its tools. It is no wall against code that the session runs: that code has your sign-in of Claude Code. To shut that door too, set `"disableClaudeAiConnectors": true` in `~/.claude/settings.json` on the machine and connect Angelia with `claude mcp add`.
-* **What the server knows.** Folder keys, names, tasks, states, Remote Control links and whether the worktree of a session stayed. It holds no path of a folder, no worker key, only its hash, and no login of the machine.
+* **What the server knows.** Folder keys, names, tasks, the tools that a hub named, states, Remote Control links, whether the worktree of a session stayed, and why a start failed, which can name plugins and MCP servers of the machine. It holds no path of a folder, no worker key, only its hash, and no login of the machine.
 * **What others can read.** The channel of a session is an ordinary channel, so everyone who may use your server can read a result. The sessions are told to put no secrets in it.
 
 When a worker key leaks, whoever has it can read the tasks for that one machine and report wrong states for it. It cannot start or stop anything. Make a new key, replace the hash on the server and restart both.
@@ -180,18 +180,20 @@ The chat needs the Angelia connector, with the client id that is in the list. Th
 The chat uses these tools for it:
 
 1. `list_machines` shows each machine, whether it is online, and its folder keys.
-2. `check_session` says whether the session could start, and starts nothing. It takes the same input as `spawn_session`:
+2. `check_session` says whether the session could start, and starts nothing. It takes the same input as `spawn_session`, so also exactly one of `goal` and `prompt`:
 
    ```json
    {
      "machine": "workstation",
      "folder": "app",
-     "tools": ["github", "context7"]
+     "name": "green tests",
+     "goal": "The test suite passes without skipped tests, and the change is on a branch with an open pull request. Or stop after 20 turns.",
+     "tools": ["github"]
    }
    ```
 
    `tools` is what the session needs next to Angelia: `github` for the GitHub CLI, or the name of an MCP server on that machine. Leave it out when it needs nothing else. The answer has `ready`, and every point with its outcome. For a point that failed it says what to do on the machine; [The points of the check](#the-points-of-the-check) explains them all.
-3. `spawn_session` starts the session and returns its `id` and its `channel`:
+3. `spawn_session` starts the session, with that same input, and returns its `id` and its `channel`:
 
    ```json
    {
@@ -205,7 +207,7 @@ The chat uses these tools for it:
 
    With `goal` the session works, turn after turn, until the goal holds and its result is posted. With `prompt` instead it does a task once. The machine does the check again first, and when a point fails it starts nothing and names them all.
 
-   A session never waits for an answer, so settle every question before the start. What it still needs to know is in its result.
+   A session asks nothing and never waits for an answer, so settle every question before the start. What it still needs to know is in its result.
 4. `wait` on the channel of the session returns its message. A result starts with `Result: done`, `Result: failed` or `Result: blocked`, with a summary and open questions. One that is blocked says what it needs.
 5. `list_sessions` shows the state of every session you started, its Remote Control link and whether a result was posted. Look there when `wait` keeps returning nothing: a session that could not reach Angelia posts no result.
 6. `stop_session` ends the session and everything it started.
@@ -223,13 +225,19 @@ A good goal says what must be true at the end and how that shows, and has a limi
 | `git_clone` | The folder is in a git clone with a remote `origin`, so a session can get a worktree of its own. | Run `git remote get-url origin` in the folder and solve what it says, or offer a folder in a clone. git must be on the `PATH` of the service. |
 | `git_remote` | `origin` can be reached without a question and has a default branch. It is not checked as long as the folder is not trusted. | Run `git ls-remote --symref origin HEAD` in the folder and solve what it says. When it works there but not for the agent, it needs something that only your terminal has, such as a key in an `ssh-agent`. |
 | `claude_sign_in` | Claude Code is signed in to claude.ai, which Remote Control needs. | Run `claude auth login` and sign in with the claude.ai account. An API key does not work. |
-| `permission_mode` | The mode in the config never waits for an answer. | Set `permission_mode` to `auto`, `dontAsk` or `bypassPermissions` and restart the agent. See [The permission mode](#the-permission-mode). |
+| `permission_mode` | The mode in the config does not ask. | Set `permission_mode` to `auto`, `dontAsk` or `bypassPermissions` and restart the agent. Read [The permission mode](#the-permission-mode) first: the last one is dangerous, and you must accept it once by hand. |
 | `mcp_servers` | No MCP server in the folder, for example of its `.mcp.json`, waits for your approval. | Run `claude` in the folder once and answer for each server. When the servers could not be listed, run `claude mcp list` there and solve what it says. |
-| `angelia` | Claude Code is connected to this Angelia server, so the session can post its result. The name of the connection does not matter. | Add the server as a claude.ai connector or with `claude mcp add --scope user`, and sign in to it with `/mcp`. |
-| `plugins` | `unattended`, `ci-watch` and `coderabbit-merge` are installed and enabled. | Install the ones it names with `claude plugin install <plugin>`, or turn them on with `claude plugin enable <plugin>`. |
-| `tool:<name>` | One for each name in `tools`. `github`: the GitHub CLI is signed in to github.com. Any other name: an MCP server with that name is connected. For a claude.ai connector the name works with and without `claude.ai` in front of it. | `github`: run `gh auth status` and solve what it says, or sign in with `gh auth login`. Any other: run `claude mcp list` in the folder to see the names and states, and add the server or sign in to it with `/mcp`. |
+| `angelia` | Claude Code is connected to this Angelia server, so the session can post its result. The address of the connection must have the same host as `server` in the config; its name does not matter. | Add the server, with that host, as a claude.ai connector or with `claude mcp add --scope user`, and sign in to it with `/mcp`. |
+| `plugins` | `unattended`, `ci-watch` and `coderabbit-merge` are installed and enabled. | Install the ones it names as in [What the machine needs first](#what-the-machine-needs-first), or turn them on with `claude plugin enable <plugin>`. |
+| `tool:<name>` | One for each name in `tools`. `github`: the GitHub CLI is signed in to github.com. Any other name: an MCP server with that name is connected. For a claude.ai connector the name works with and without `claude.ai` in front of it. | `github`: run `gh auth status` and solve what it says, or sign in with `gh auth login`. When it works there but not for the agent, `gh` is not on the `PATH` of the service, or its sign-in is in a variable that only your terminal has. Any other: run `claude mcp list` in the folder to see the names and states, and add the server or sign in to it with `/mcp`. |
 
-The check does not see whether the session may post on its channel, or whether the task is clear. The first is under [What the machine needs first](#what-the-machine-needs-first); the second is up to you and the hub.
+Also when every point is in order, some things can still go wrong, because the check does not look at them:
+
+* **Permission to post.** Without the rule in [What the machine needs first](#what-the-machine-needs-first) the result of the session does not arrive.
+* **The latest default branch of `origin`.** The check looks at your clone. When the folder is not on that branch, no worktree can be made for it. When that branch has an MCP server that your clone does not have yet, the session stops at its start dialogs.
+* **The mode `bypassPermissions`** that you never accepted by hand also stops a session at its start dialogs.
+* **The number of sessions.** `spawn_session` refuses one above `max_sessions`.
+* **The task.** Whether it is clear is up to you and the hub.
 
 ## Follow a session yourself
 
@@ -258,7 +266,7 @@ The worktree stays after the session, and the agent never removes it. `list_sess
 | `spawn_session` says that the machine is not ready | It names every point that failed, with what to do about it. Nothing was started. Solve them all on the machine and start again. [The points of the check](#the-points-of-the-check) says more about each. |
 | `check_session` says that the machine did not answer in time | The agent is older than the server and does not know the check, or it is busy or gone. Look at `journalctl --user -u angelia-agent`, and [upgrade](#upgrade) the agent. |
 | `spawn_session` says that the session did not get past its start dialogs | Run `claude` in that folder, with the latest default branch of `origin` in it, and answer what it asks, such as a new MCP server. |
-| A session runs, but no result comes | Open it through Remote Control. It may wait for a permission, the post may have been refused because the tool is not in your allow rules, or Angelia is not connected in Claude Code there. |
+| A session runs, but no result comes | Open it through Remote Control. It may stand still at a permission, the post may have been refused because the tool is not in your allow rules, or Angelia is not connected in Claude Code there. |
 | The tools for machines are refused in your chat | The client id of its connector is not in `Angelia__Spawn__AllowedClients`. |
 
 ## Remove it
