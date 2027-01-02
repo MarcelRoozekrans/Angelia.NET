@@ -17,7 +17,7 @@ internal static class ClaudeCommand
     private const string GoalCommand = "/goal ";
 
     /// <summary>
-    /// The tools that a session does not get. Nobody answers a question menu, and a goal would wait in it forever. The
+    /// The tools that a session does not get. Nobody answers a question menu, so a session would wait in it forever. The
     /// other five are Angelia's tools for machines, on a server with any name: a session that uses the claude.ai connector
     /// has the client id of a claude.ai chat, so the server cannot tell it from a hub that may start sessions.
     /// </summary>
@@ -79,19 +79,14 @@ internal static class ClaudeCommand
     private static string Instructions(SpawnRequest request)
     {
         var ending = request.Goal is null
-            ? """
-              When you need an answer before you can go on, first post a message that starts with "Waiting:" followed by the question, and then end your turn. The hub does not answer; the user can, in this session.
-              When the task has ended, post its result as described below.
-              """
-            : """
-              Do not stop to wait for an answer, because nobody will give one. When a question comes up, write it down for the result and go on with the rest. When nothing is left that you can do without an answer, the result is blocked.
-              Work until the goal is met, and then post the result as described below. After the result, do not start anything new.
-              """;
+            ? "When the task has ended, post its result as described below."
+            : "Work until the goal is met, and then post the result as described below. After the result, do not start anything new.";
         return $"""
             You are a worker session. Another session, the hub, started you through the MCP server Angelia, and nobody is watching this terminal. The hub sees nothing but what you post on your channel.
 
             Your channel is {request.Channel}. Post on it with the tool post of the Angelia MCP server, with channel "{request.Channel}" and from "{request.Name}". That server can have another name here; its tools include post, read, wait and list_channels.
 
+            Do not stop to wait for an answer, because nobody will give one. When a question comes up, write it down for the result and go on with the rest. When nothing is left that you can do without an answer, the result is blocked.
             {ending}
 
             Post one result, with this shape:
@@ -100,7 +95,7 @@ internal static class ClaudeCommand
             A short summary of what you did and where the work is.
             Open questions: only when there are any, one on each line.
 
-            The first line is "Result: done" when the task is finished, "Result: failed" when it cannot be done, or "Result: blocked" when it needs something that you cannot get. The message starts with that line, without anything before it.
+            The first line is "Result: done" when the task is finished, "Result: failed" when it cannot be done, or "Result: blocked" when it needs something that you cannot get, and then say what that is. The message starts with that line, without anything before it.
 
             When posting fails, wait a little and try again. After three failed attempts, or when you are refused permission to post, stop and say here what the result is and why it was not posted.
 
