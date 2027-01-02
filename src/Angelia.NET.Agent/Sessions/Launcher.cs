@@ -20,6 +20,12 @@ internal static class Launcher
     /// <summary>What comes behind the path of the launch file for the file with the <see cref="ClaudeProcess"/>.</summary>
     public const string ProcessSuffix = ".process";
 
+    /// <summary>
+    /// Tells the plugin <c>unattended</c> that nobody is there. It is set here, and not in the environment that tmux hands
+    /// on, because the tmux server can be one that an older agent started.
+    /// </summary>
+    private const string Unattended = "SUPERPOWERS_UNATTENDED";
+
     private static readonly TimeSpan Grace = TimeSpan.FromSeconds(5);
 
     public static int Run(string path)
@@ -33,9 +39,10 @@ internal static class Launcher
         File.Delete(path);
         Environment.CurrentDirectory = launch.Folder;
         var environment = Environment.GetEnvironmentVariables().Cast<DictionaryEntry>()
-            .Where(static v => v.Key is not "PWD" and not "OLDPWD" and not AgentPaths.ClaudeConfigDirVariable)
+            .Where(static v => v.Key is not "PWD" and not "OLDPWD" and not Unattended and not AgentPaths.ClaudeConfigDirVariable)
             .Select(static v => $"{v.Key}={v.Value}")
             .Append("PWD=" + launch.Folder)
+            .Append(Unattended + "=1")
             .Concat(launch.ClaudeConfigDir is { } config ? [$"{AgentPaths.ClaudeConfigDirVariable}={config}"] : []);
 
         // From here on a process of the session whose own parent ends becomes a child of this one, whatever it did to

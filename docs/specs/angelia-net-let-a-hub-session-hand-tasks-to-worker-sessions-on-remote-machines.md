@@ -2,6 +2,8 @@
 
 Status: agreed (Marcel, 2026-12-21; updated and agreed again on 2026-12-31). The update follows Keycloak sign-in and inbox keys, which were built in between, and adds sessions that start with `/goal` and run until the work is finished. "What changed on 2026-12-31" lists the differences.
 
+Replaced in part by v0.6, [Angelia.NET: start a session only when nothing is left to ask](angelia-net-start-a-session-only-when-nothing-is-left-to-ask.md): the waiting message of a prompt session, and criterion 8 with it, are gone. No session waits for an answer, and one that cannot go on posts its result as blocked, with what it needs.
+
 ## Goal
 
 A hub session can hand a task to a new Claude Code worker session on another of Marcel's machines, get the result back on an Angelia channel and stop the worker when all work is done, within limits set on each machine, instead of Marcel starting sessions by hand with tmux and `rc`.
@@ -46,12 +48,12 @@ Marcel can open every session through Remote Control, for example from the Claud
 * With `goal`, the session's first input is `/goal` followed by the condition. The agent adds one clause to the condition: it is only met when the result has been posted on the session's channel, or when the session has posted that it is blocked. It also ends when posting keeps failing or is refused, so a session that cannot reach Angelia or may not use it stops instead of running on without end. Together they stay within the 4,000 characters.
 * The agent passes the fixed instructions (which channel to use, and which messages to post) as an addition to the system prompt, so they hold for a goal and a prompt alike.
 * A goal session does not stop to wait for an answer, because the check after each turn would send it on. It records an open question in its result, goes on with the rest, and posts blocked when nothing is left that it can do.
-* A prompt session that needs an answer posts a waiting message with the question and stays reachable through Remote Control. The hub does not answer questions.
+* (Replaced by v0.6, see the top.) A prompt session that needs an answer posts a waiting message with the question and stays reachable through Remote Control. The hub does not answer questions.
 * The text of the hub is only ever text. It cannot become a command line flag, and a `prompt` that starts with `/` is refused, so a hub cannot run other slash commands.
 
 ### Messages on the session's channel
 
-* **Waiting:** the question. Only from a prompt session.
+* **Waiting:** the question. Only from a prompt session. (Replaced by v0.6, see the top.)
 * **Result:** the outcome (done, failed or blocked), a summary, and the open questions if there are any.
 * A result can stay away, for example when the session could not reach Angelia. A hub whose `wait` runs out therefore checks `list_sessions`, which shows that no result was posted. The session stays open until it is stopped, so Marcel can look at it through Remote Control.
 * A session's channel is an ordinary channel: every caller that may use the channel tools can read it and post on it. The rule that a caller sees only its own sessions is about `list_sessions` and `stop_session`. Sessions therefore put no secrets in a result.
@@ -92,7 +94,7 @@ Marcel can open every session through Remote Control, for example from the Claud
 5. A spawn with both or neither of `goal` and `prompt`, with a `prompt` that starts with `/`, with a goal that is too long, or with an unknown field is refused. Text that looks like a command line flag reaches the session as text.
 6. A spawn for a folder whose trust is not accepted beforehand is refused with an error that names the folder; no session waits on a trust prompt.
 7. A session started with a `goal` runs as an active `/goal` and keeps working without anyone opening it, until its result is posted on its channel. When Angelia cannot be reached to post it, the session stops after a few attempts.
-8. A session started with a `prompt` begins at once, and posts a waiting message with its question before it waits for an answer.
+8. A session started with a `prompt` begins at once, and posts a waiting message with its question before it waits for an answer. Replaced by [criterion 4 of the v0.6 Spec](angelia-net-start-a-session-only-when-nothing-is-left-to-ask.md#acceptance-criteria): it still begins at once, and never waits for an answer.
 9. When the task ends, the session posts one result message on its channel, and a hub that is in `wait` on that channel receives it. For a session that could not post, `list_sessions` shows that no result was posted.
 10. `list_sessions` returns the caller's sessions with their id, machine, folder key, name, status, start time, Remote Control link when it can be read, and whether a result was posted, optionally filtered by machine.
 11. `stop_session(id)` stops a session that the caller started by ending its `claude` process and closing its tmux window, and its status becomes stopped. No process of that session is left running. A session that Angelia did not start cannot be stopped.

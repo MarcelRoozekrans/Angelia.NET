@@ -120,7 +120,7 @@ Two agents for one account share their files. Run one agent per account.
 
 ## The permission mode
 
-A session that a hub starts has nobody in front of it. A goal keeps the session working, but it approves nothing: when Claude Code asks for permission, the session waits until you answer it through Remote Control. So the mode decides what happens unattended:
+A session that a hub starts has nobody in front of it. A goal keeps the session working, but it approves nothing: when Claude Code asks for permission, the session stands still until someone answers it through Remote Control. So the mode decides what happens unattended:
 
 * `auto` lets Claude Code decide for itself which actions are safe, and does not stop to ask. It suits goals.
 * `dontAsk` never asks: it refuses everything that your allow rules do not name. It is the strictest mode that still works unattended, when those rules cover the work.
@@ -160,8 +160,8 @@ The chat uses these tools for it:
    }
    ```
 
-   With `goal` the session works, turn after turn, until the goal holds and its result is posted. With `prompt` instead it does a task once, and may post a question and wait for you.
-3. `wait` on the channel of the session returns its message. A result starts with `Result: done`, `Result: failed` or `Result: blocked`, with a summary and open questions. A question starts with `Waiting:`.
+   With `goal` the session works, turn after turn, until the goal holds and its result is posted. With `prompt` instead it does a task once. A session never waits for an answer: what it needs to know is in its result.
+3. `wait` on the channel of the session returns its message. A result starts with `Result: done`, `Result: failed` or `Result: blocked`, with a summary and open questions. One that is blocked says what it needs.
 4. `list_sessions` shows the state of every session you started, its Remote Control link and whether a result was posted. Look there when `wait` keeps returning nothing: a session that could not reach Angelia posts no result.
 5. `stop_session` ends the session and everything it started.
 
@@ -169,7 +169,7 @@ A good goal says what must be true at the end and how that shows, and has a limi
 
 ## Follow a session yourself
 
-* **In the Claude app** or at the link from `list_sessions`. The session has the name that the hub gave it. You can answer a question there, or take over.
+* **In the Claude app** or at the link from `list_sessions`. The session has the name that the hub gave it. You can steer it there, or take over. It never waits for you.
 * **On the machine**, in tmux: `tmux -S ~/.local/state/angelia-agent/tmux.sock attach -t <id>`. Leave with `Ctrl-b d`.
 
 A session that ended its task stays open until the hub stops it or the time-out passes. When you end `claude` yourself, the agent reports the session as stopped.

@@ -112,7 +112,7 @@ public static class SpawnSessionTool
                 "Start a Claude Code session on a machine from list_machines, in one of its folders. Give a goal, which the " +
                 "session works on turn after turn until it is met, or a prompt, which it does once. The machine first looks " +
                 "at the points of check_session, and refuses with every point that failed. Returns the session's id and its channel. The session posts one message there that starts with 'Result: done', 'Result: failed' or " +
-                "'Result: blocked'; with a prompt it can post one that starts with 'Waiting:' and a question first. Listen " +
+                "'Result: blocked'. It never waits for an answer: one that cannot go on says in that message what it needs. Listen " +
                 "with wait on that channel, check list_sessions when nothing comes, and call stop_session when the work is done.",
             InputSchema = JsonElement.Parse(SessionRequest.Schema("The session starts only when each one works.")),
         },
