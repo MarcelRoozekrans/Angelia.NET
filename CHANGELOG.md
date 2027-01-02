@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.7](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.4.6...v0.4.7) (2027-01-02)
+
+
+### Features
+
+* check the machine before every start of a session ([#97](https://github.com/MarcelRoozekrans/Angelia.NET/issues/97)) ([3761bf2](https://github.com/MarcelRoozekrans/Angelia.NET/commit/3761bf212e4ee1e770a23c584101fd6b7e29ea18)), refs [#82](https://github.com/MarcelRoozekrans/Angelia.NET/issues/82)
+* start every session unattended ([#99](https://github.com/MarcelRoozekrans/Angelia.NET/issues/99)) ([79b15fb](https://github.com/MarcelRoozekrans/Angelia.NET/commit/79b15fbcc43c0972158097a396a9d1f409a27cd5)), refs [#83](https://github.com/MarcelRoozekrans/Angelia.NET/issues/83)
+
 ## [0.4.6](https://github.com/MarcelRoozekrans/Angelia.NET/compare/v0.4.5...v0.4.6) (2027-01-01)
 
 
