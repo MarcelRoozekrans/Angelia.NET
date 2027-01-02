@@ -89,9 +89,7 @@ internal sealed class StandIn : IDisposable
     public void AnswerWith(string command, string script) => File.WriteAllText(Path.Combine(_root, "answers", command), script + "\n");
 
     /// <summary>Replaces what the stand-in does after it recorded its start. A command that is not a session gets its answer before that, and records nothing.</summary>
-    public void Behave(string script)
-    {
-        File.WriteAllText(Claude, $"""
+    public void Behave(string script) => WriteCommand(Claude, $"""
             #!/bin/bash
             root='{_root}'; files="$root/claude-files"
             if [ -e "$root/answers/$*" ]; then . "$root/answers/$*"; exit; fi
@@ -100,7 +98,21 @@ internal sealed class StandIn : IDisposable
             env -0 > "$root/$ANGELIA_AGENT_SESSION.env"
             {script}
             """);
-        File.SetUnixFileMode(Claude, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+    /// <summary>
+    /// Writes a command that can be started at once. Linux does not start a file that is open for writing, and a process
+    /// that another test starts at that moment holds what this one has open. So a process of its own writes the file.
+    /// </summary>
+    public static void WriteCommand(string path, string script)
+    {
+        var text = path + ".text";
+        File.WriteAllText(text, script);
+        using var install = System.Diagnostics.Process.Start("install", ["-m", "700", "--", text, path]);
+        install.WaitForExit();
+        if (install.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"install gave exit code {install.ExitCode.ToString(CultureInfo.InvariantCulture)}.");
+        }
     }
 
     /// <summary>Runs git, apart from the configuration of whoever runs the tests, and returns its output.</summary>
