@@ -155,12 +155,12 @@ Two agents for one account share their files. Run one agent per account.
 
 A session that a hub starts has nobody in front of it. A goal keeps the session working, but it approves nothing: with a mode that asks for permission, the session would stand still at the first question. So the mode decides what happens unattended:
 
-* `auto` lets Claude Code decide for itself which actions are safe, and does not stop to ask. It suits goals.
+* `auto` lets Claude Code decide for itself which actions are safe, and normally does not stop to ask. It suits goals. After it refused an action 3 times in a row or 20 times in all, [Claude Code asks for permission again](https://code.claude.com/docs/en/permission-modes).
 * `dontAsk` never asks: it refuses everything that your allow rules do not name. It is the strictest mode that still works unattended, when those rules cover the work.
 * `acceptEdits`, `plan` and `manual` ask, so the agent refuses to start a session with them.
 * `bypassPermissions` runs everything without a check. Use it only on a machine or in a container that you can afford to lose. Claude Code asks once to accept this mode, so start it by hand first.
 
-A hub cannot choose or change the mode. Your own allow and deny rules in `~/.claude/settings.json` and in the project apply as well.
+A hub cannot choose or change the mode. Your own allow and deny rules in `~/.claude/settings.json` and in the project apply as well. So do your `ask` rules: an action that matches one waits for your permission in every mode but `dontAsk`, which refuses it. Keep those out of what a session needs.
 
 ## Safety
 
@@ -209,7 +209,7 @@ The chat uses these tools for it:
 
    With `goal` the session works, turn after turn, until the goal holds and its result is posted. With `prompt` instead it does a task once. The machine does the check again first, and when a point fails it starts nothing and names them all.
 
-   A session asks nothing and never waits for an answer, so settle every question before the start. What it still needs to know is in its result.
+   A session asks no questions and never waits for an answer, so settle every question before the start. What it still needs to know is in its result.
 4. `wait` on the channel of the session returns its message. A result starts with `Result: done`, `Result: failed` or `Result: blocked`, with a summary and open questions. One that is blocked says what it needs.
 5. `list_sessions` shows the state of every session you started, its Remote Control link and whether a result was posted. Look there when `wait` keeps returning nothing: a session that could not reach Angelia posts no result.
 6. `stop_session` ends the session and everything it started.
@@ -236,7 +236,8 @@ A good goal says what must be true at the end and how that shows, and has a limi
 Also when every point is in order, some things can still go wrong, because the check does not look at them:
 
 * **Permission to post.** Without the rule in [What the machine needs first](#what-the-machine-needs-first) the result of the session may not arrive.
-* **`node` on the `PATH` of the service.** Without it the hooks of the plugins do not run, and the session misses the rules of `unattended`. It still cannot ask anything.
+* **A permission later on.** An `ask` rule of yours, or `auto` after it refused too much, can still make a session stand still. See [The permission mode](#the-permission-mode).
+* **`node` on the `PATH` of the service.** Without it the hooks of the plugins do not run, and the session misses the rules of `unattended`. It still cannot show a question menu.
 * **The latest default branch of `origin`.** The check looks at your clone, whatever branch that is on. When you offer a folder in the clone that the default branch does not have, no worktree can be made for it. When the default branch has an MCP server that your clone does not have yet, the session stops at its start dialogs.
 * **The mode `bypassPermissions`** that you never accepted by hand can also stop a session at its start dialogs.
 * **The number of sessions.** `spawn_session` refuses one above `max_sessions`.
@@ -244,7 +245,7 @@ Also when every point is in order, some things can still go wrong, because the c
 
 ## Follow a session yourself
 
-* **In the Claude app** or at the link from `list_sessions`. The session has the name that the hub gave it. You can steer it there, or take over. It never waits for you.
+* **In the Claude app** or at the link from `list_sessions`. The session has the name that the hub gave it. You can steer it there, or take over. It asks you no questions.
 * **On the machine**, in tmux: `tmux -S ~/.local/state/angelia-agent/tmux.sock attach -t <id>`. Leave with `Ctrl-b d`.
 
 A session that ended its task stays open until the hub stops it or the time-out passes. When you end `claude` yourself, the agent reports the session as stopped.
@@ -269,7 +270,7 @@ The worktree stays after the session, and the agent never removes it. `list_sess
 | `spawn_session` says that the machine is not ready | It names every point that failed, with what to do about it. Nothing was started. Solve them all on the machine and start again. [The points of the check](#the-points-of-the-check) says more about each. |
 | `check_session` says that the machine did not answer in time | The agent is older than the server and does not know the check, or it is busy or gone. Look at `journalctl --user -u angelia-agent`, and [upgrade](#upgrade) the agent. |
 | `spawn_session` says that the session did not get past its start dialogs | Run `claude` in that folder, with the latest default branch of `origin` in it, and answer what it asks, such as a new MCP server. |
-| A session runs, but no result comes | Open it through Remote Control. The post may have been refused because the tool is not in your allow rules, or Angelia is not connected in Claude Code there. |
+| A session runs, but no result comes | Open it through Remote Control. It may stand still at a permission, as [The permission mode](#the-permission-mode) explains, the post may have been refused because the tool is not in your allow rules, or Angelia is not connected in Claude Code there. |
 | The tools for machines are refused in your chat | The client id of its connector is not in `Angelia__Spawn__AllowedClients`. |
 
 ## Remove it
