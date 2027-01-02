@@ -231,7 +231,7 @@ A cloud or claude.ai session can't run the hook: its shell only reaches allowlis
 
 ## Machines
 
-A hub, such as a claude.ai chat, can start a Claude Code session on a machine with `spawn_session`, see its sessions with `list_sessions` and stop one with `stop_session`. `list_machines` shows which machines are there. An agent on each machine reports to the server and fetches its requests with a worker key of its own. [The worker agent](agent.md) explains how to install it and how to use these tools. The server never connects to a machine: it holds no SSH key, no login and no worker key, only the hash of each key.
+A hub, such as a claude.ai chat, can ask with `check_session` whether a machine is ready, start a Claude Code session there with `spawn_session`, see its sessions with `list_sessions` and stop one with `stop_session`. `list_machines` shows which machines are there. An agent on each machine reports to the server and fetches its requests with a worker key of its own. [The worker agent](agent.md) explains how to install it and how to use these tools. The server never connects to a machine: it holds no SSH key, no login and no worker key, only the hash of each key.
 
 **Make a worker key**, one per machine:
 
