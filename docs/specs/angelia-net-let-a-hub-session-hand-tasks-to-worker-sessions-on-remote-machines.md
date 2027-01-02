@@ -16,7 +16,7 @@ A hub session can hand a task to a new Claude Code worker session on another of 
 4. The session posts its result on its own channel: done, failed or blocked, with a short summary.
 5. The hub listens on that channel with `wait`. When all its work is done, it stops the worker with `stop_session`.
 
-Marcel can open every session through Remote Control, for example from the Claude app, to follow it or to answer a question.
+Marcel can open every session through Remote Control, for example from the Claude app, to follow it or to steer it.
 
 ## Context
 

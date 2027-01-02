@@ -506,9 +506,11 @@ public sealed class SessionManagerTests : IDisposable
     [Fact]
     public async Task A_session_is_unattended_whatever_the_tmux_server_hands_on()
     {
-        // The server of an older agent, which did not set it, and then one that hands on another value.
+        // The server of an older agent, which did not set it, and then one that hands on another value. The tests can run in
+        // a session that has it.
         _claude.Paths.CreateState();
         _claude.Tmux("new-session", "-d", "-s", "older", "sleep 60");
+        _claude.Tmux("set-environment", "-g", "-u", "SUPERPOWERS_UNATTENDED");
         Assert.DoesNotContain("SUPERPOWERS_UNATTENDED", _claude.Tmux("show-environment", "-g"), StringComparison.Ordinal);
         await Manager().StartAsync(Request(_a1, goal: "x"), Ct);
         _claude.Tmux("set-environment", "-g", "SUPERPOWERS_UNATTENDED", "0");
