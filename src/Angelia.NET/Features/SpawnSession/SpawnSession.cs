@@ -55,7 +55,8 @@ public sealed partial class SpawnSessionHandler(
             }
 
             // Not cancelled halfway, because then nobody would know whether there is a request.
-            await InsertAsync(id, cmd.Owner, machine.Name, request.Folder, name, request.Goal, request.Prompt, channel, CancellationToken.None).ConfigureAwait(false);
+            await InsertAsync(
+                id, cmd.Owner, machine.Name, request.Folder, name, request.Goal, request.Prompt, channel, string.Join('\n', request.Tools), CancellationToken.None).ConfigureAwait(false);
         }
 
         workers.Notify(machine.Name);
@@ -94,11 +95,11 @@ public sealed partial class SpawnSessionHandler(
     private partial Task<long> CountActiveAsync(string machine, CancellationToken ct);
 
     [Command("""
-        INSERT INTO sessions (id, owner_sub, machine, folder, name, goal, prompt, channel, status)
-        VALUES (@id, @owner, @machine, @folder, @name, @goal, @prompt, @channel, 'starting')
+        INSERT INTO sessions (id, owner_sub, machine, folder, name, goal, prompt, channel, tools, status)
+        VALUES (@id, @owner, @machine, @folder, @name, @goal, @prompt, @channel, @tools, 'starting')
         """)]
     private partial Task<int> InsertAsync(
-        string id, string owner, string machine, string folder, string name, string? goal, string? prompt, string channel, CancellationToken ct);
+        string id, string owner, string machine, string folder, string name, string? goal, string? prompt, string channel, string tools, CancellationToken ct);
 }
 
 public static class SpawnSessionTool
@@ -109,11 +110,11 @@ public static class SpawnSessionTool
             Name = "spawn_session",
             Description =
                 "Start a Claude Code session on a machine from list_machines, in one of its folders. Give a goal, which the " +
-                "session works on turn after turn until it is met, or a prompt, which it does once. Returns the session's id " +
-                "and its channel. The session posts one message there that starts with 'Result: done', 'Result: failed' or " +
+                "session works on turn after turn until it is met, or a prompt, which it does once. The machine first looks " +
+                "at the points of check_session, and refuses with every point that failed. Returns the session's id and its channel. The session posts one message there that starts with 'Result: done', 'Result: failed' or " +
                 "'Result: blocked'; with a prompt it can post one that starts with 'Waiting:' and a question first. Listen " +
                 "with wait on that channel, check list_sessions when nothing comes, and call stop_session when the work is done.",
-            InputSchema = JsonElement.Parse(SessionRequest.Schema("check_session looks at them; this tool takes them and does nothing with them yet.")),
+            InputSchema = JsonElement.Parse(SessionRequest.Schema("The session starts only when each one works.")),
         },
         InvokeAsync,
         SpawnClientsOnly: true);

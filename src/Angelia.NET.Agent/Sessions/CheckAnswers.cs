@@ -16,7 +16,7 @@ internal sealed class CheckAnswers(IWorkerApi api, AgentSettings settings, Sessi
         deadline.CancelAfter(timings.Answer);
         try
         {
-            var report = new CheckReport(await check.RunAsync(request.Folder, request.Tools, deadline.Token).ConfigureAwait(false));
+            var report = new CheckReport(await check.RunAsync(request.Folder, SessionFolder.Find(settings, request.Folder), request.Tools, deadline.Token).ConfigureAwait(false));
             while (true)
             {
                 var sent = await api.AnswerAsync(settings.Machine, request.Id, report, deadline.Token).ConfigureAwait(false);

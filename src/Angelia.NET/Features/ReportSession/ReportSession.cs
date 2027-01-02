@@ -25,7 +25,8 @@ public sealed record SessionReport(string Status, string? Link = null, string? E
 {
     public const int MaxLinkLength = 300;
 
-    public const int MaxErrorLength = 1000;
+    /// <summary>Room for every point of a check that failed, with the advice for each. An older agent sends at most 1,000.</summary>
+    public const int MaxErrorLength = 10_000;
 }
 
 [Scoped]

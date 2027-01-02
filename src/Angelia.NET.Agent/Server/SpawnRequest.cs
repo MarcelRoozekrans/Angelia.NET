@@ -7,4 +7,5 @@ namespace Angelia.NET.Agent.Server;
 /// <param name="Goal">Text of the hub: what must hold when the session is done.</param>
 /// <param name="Prompt">Text of the hub: a task to do once.</param>
 /// <param name="Channel">The channel the session posts on.</param>
-internal sealed record SpawnRequest(string Id, string Folder, string Name, string? Goal, string? Prompt, string Channel);
+/// <param name="Tools">What the session needs next to Angelia, by name. Names are only ever compared. An older server does not send them.</param>
+internal sealed record SpawnRequest(string Id, string Folder, string Name, string? Goal, string? Prompt, string Channel, IReadOnlyList<string>? Tools = null);

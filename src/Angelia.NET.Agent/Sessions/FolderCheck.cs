@@ -1,4 +1,4 @@
-using Angelia.NET.Agent.Configuration;
+using ZeroAlloc.Results;
 
 namespace Angelia.NET.Agent.Sessions;
 
@@ -7,12 +7,11 @@ namespace Angelia.NET.Agent.Sessions;
 /// nothing and writes nothing into the clone. What is in the clone, such as uncommitted changes, does not matter,
 /// because a session never works in the clone itself.
 /// </summary>
-internal sealed class FolderCheck(AgentSettings settings, FolderTrust trust, SessionTimings timings)
+internal sealed class FolderCheck(FolderTrust trust, SessionTimings timings)
 {
     /// <summary>Every point of the folder with the key <paramref name="key"/>, in a fixed order.</summary>
-    public async Task<IReadOnlyList<CheckPoint>> RunAsync(string key, CancellationToken ct)
+    public async Task<IReadOnlyList<CheckPoint>> RunAsync(string key, Result<string, string> found, CancellationToken ct)
     {
-        var found = SessionFolder.Find(settings, key);
         if (!found.IsSuccess)
         {
             return
@@ -25,15 +24,24 @@ internal sealed class FolderCheck(AgentSettings settings, FolderTrust trust, Ses
         }
 
         var folder = found.Value;
-        var trusted = trust.IsAccepted(folder);
 
         // One deadline for every git command together, so the answer comes in time.
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(timings.Command);
-        var clone = await HoldsAsync(IsCloneAsync(folder, deadline.Token), ct).ConfigureAwait(false);
+        var top = await InTimeAsync(Git.RunAsync(folder, ["rev-parse", "--show-toplevel"], deadline.Token), ct).ConfigureAwait(false);
+
+        // A bare repository has no top level, and no folder that a session could start in.
+        var clone = top is not null
+            && await InTimeAsync(Git.RunAsync(folder, ["remote", "get-url", "origin"], deadline.Token), ct).ConfigureAwait(false) is not null;
+
+        // Git skips a broken .git on its way up, and then the hooks are those of a repository further up. It ends the path
+        // with one newline; any other is of the path itself.
+        var trusted = trust.IsAccepted(folder) && (top is null || trust.IsAccepted(top.EndsWith('\n') ? top[..^1] : top));
 
         // Asking the remote can run a command from the configuration of the clone, so only once the user trusts it.
-        bool? remote = clone && trusted ? await HoldsAsync(HasDefaultBranchAsync(folder, deadline.Token), ct).ConfigureAwait(false) : null;
+        bool? remote = clone && trusted
+            ? await InTimeAsync(Git.RunAsync(folder, DefaultBranch.Question, deadline.Token), ct).ConfigureAwait(false) is { } answer && DefaultBranch.Parse(answer) is not null
+            : null;
         return
         [
             CheckPoint.Ok(CheckPoints.Folder),
@@ -56,8 +64,8 @@ internal sealed class FolderCheck(AgentSettings settings, FolderTrust trust, Ses
         ];
     }
 
-    /// <summary>The answer of <paramref name="question"/>. One that did not come in time is a no.</summary>
-    private static async Task<bool> HoldsAsync(Task<bool> question, CancellationToken ct)
+    /// <summary>The answer of <paramref name="question"/>. One that did not come in time is none.</summary>
+    private static async Task<string?> InTimeAsync(Task<string?> question, CancellationToken ct)
     {
         try
         {
@@ -65,16 +73,7 @@ internal sealed class FolderCheck(AgentSettings settings, FolderTrust trust, Ses
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return false;
+            return null;
         }
     }
-
-    /// <summary>A bare repository has no top level, and no folder that a session could start in.</summary>
-    private static async Task<bool> IsCloneAsync(string folder, CancellationToken ct) =>
-        await Git.RunAsync(folder, ["rev-parse", "--show-toplevel"], ct).ConfigureAwait(false) is not null
-        && await Git.RunAsync(folder, ["remote", "get-url", "origin"], ct).ConfigureAwait(false) is not null;
-
-    /// <summary>Whether the remote answers and names a default branch that has a commit.</summary>
-    private static async Task<bool> HasDefaultBranchAsync(string folder, CancellationToken ct) =>
-        await Git.RunAsync(folder, DefaultBranch.Question, ct).ConfigureAwait(false) is { } answer && DefaultBranch.Parse(answer) is not null;
 }

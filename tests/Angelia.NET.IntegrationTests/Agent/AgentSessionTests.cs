@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.Versioning;
 using Angelia.NET.Agent;
 using Angelia.NET.Agent.Tests.Sessions;
@@ -45,9 +46,17 @@ public sealed class AgentSessionTests(AngeliaFactory factory) : IClassFixture<An
         Assert.True(ended.GetProperty("worktree_kept").GetBoolean());
 
         _claude.Trust();
-        var refused = await hub.CallAsync("spawn_session", Arguments(("prompt", "x")), _cts.Token);
+        _claude.Answer("plugin list --json", "[]");
+        var arguments = Arguments(("prompt", "x"));
+        string[] tools = [.. Enumerable.Range(0, 10).Select(static i => i.ToString(CultureInfo.InvariantCulture) + new string('t', 59))];
+        arguments["tools"] = tools;
+        var refused = await hub.CallAsync("spawn_session", arguments, _cts.Token);
         Assert.True(refused.IsError);
         Assert.Contains("trust of the folder 'app' is not accepted", refused.Text(), StringComparison.Ordinal);
+        Assert.Contains("\n- plugins: ", refused.Text(), StringComparison.Ordinal);
+        Assert.All(tools, t => Assert.Contains($"\n- tool:{t}: ", refused.Text(), StringComparison.Ordinal));
+        Assert.EndsWith("with /mcp.", refused.Text(), StringComparison.Ordinal);
+        Assert.Single(Directory.EnumerateDirectories(_claude.Paths.Worktrees));
         await agent.StopAsync(_cts.Token);
     }
 

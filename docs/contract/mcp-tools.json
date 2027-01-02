@@ -228,7 +228,7 @@
     },
     {
       "name": "spawn_session",
-      "description": "Start a Claude Code session on a machine from list_machines, in one of its folders. Give a goal, which the session works on turn after turn until it is met, or a prompt, which it does once. Returns the session's id and its channel. The session posts one message there that starts with 'Result: done', 'Result: failed' or 'Result: blocked'; with a prompt it can post one that starts with 'Waiting:' and a question first. Listen with wait on that channel, check list_sessions when nothing comes, and call stop_session when the work is done.",
+      "description": "Start a Claude Code session on a machine from list_machines, in one of its folders. Give a goal, which the session works on turn after turn until it is met, or a prompt, which it does once. The machine first looks at the points of check_session, and refuses with every point that failed. Returns the session's id and its channel. The session posts one message there that starts with 'Result: done', 'Result: failed' or 'Result: blocked'; with a prompt it can post one that starts with 'Waiting:' and a question first. Listen with wait on that channel, check list_sessions when nothing comes, and call stop_session when the work is done.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -257,7 +257,7 @@
           },
           "tools": {
             "type": "array",
-            "description": "What the session needs next to Angelia: 'github', or the name of an MCP server on the machine. check_session looks at them; this tool takes them and does nothing with them yet.",
+            "description": "What the session needs next to Angelia: 'github', or the name of an MCP server on the machine. The session starts only when each one works.",
             "maxItems": 10,
             "items": {
               "type": "string",

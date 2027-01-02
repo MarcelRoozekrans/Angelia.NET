@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Sockets;
 using Angelia.NET.Agent.Configuration;
 using Angelia.NET.Agent.Server;
 using Angelia.NET.Agent.Sessions;
@@ -35,7 +36,7 @@ public sealed class SessionManagerTests : IDisposable
 
         Assert.Equal(new SessionReport("running", "https://claude.ai/code/session_test"), State(manager, _a1));
         var arguments = _claude.Arguments(_a1);
-        Assert.Equal(["--remote-control=fix it", "--name=fix it", "--permission-mode", "plan", "--disallowedTools"], arguments[..5]);
+        Assert.Equal(["--remote-control=fix it", "--name=fix it", "--permission-mode", "auto", "--disallowedTools"], arguments[..5]);
         Assert.Equal(["AskUserQuestion", "mcp__*__check_session", "mcp__*__spawn_session", "mcp__*__stop_session", "mcp__*__list_sessions", "mcp__*__list_machines", "--append-system-prompt"], arguments[5..12]);
         Assert.Contains($"Your channel is session-{_a1}.", arguments[12], StringComparison.Ordinal);
         Assert.Equal("--", arguments[13]);
@@ -141,6 +142,109 @@ public sealed class SessionManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_machine_that_is_not_ready_refuses_with_every_point_and_makes_nothing()
+    {
+        _claude.CommitToOrigin("new");
+        foreach (var command in new[] { "auth status", "mcp list", "plugin list --json" })
+        {
+            _claude.Answer(command, "", 1);
+        }
+
+        // Every point at once, and each of them as long as it can be.
+        _claude.Answer("mcp list --json", string.Join('\n', Enumerable.Range(0, 20).Select(static i => $$"""{"name":"{{i}}{{new string('m', 80)}}","state":"pending-approval"}""")));
+        _claude.Trust();
+        string[] tools = [.. Enumerable.Range(0, 10).Select(static i => i.ToString(CultureInfo.InvariantCulture) + new string('t', 59))];
+        var folder = new string('f', 64);
+        var settings = _claude.Settings() with
+        {
+            PermissionMode = "acceptEdits",
+            Folders = new Dictionary<string, string>(StringComparer.Ordinal) { [folder] = _claude.Plain },
+        };
+        var manager = Manager(settings: settings);
+
+        await manager.StartAsync(Request(_a1, goal: "x") with { Folder = folder, Tools = tools }, Ct);
+
+        var error = State(manager, _a1).Error!;
+        Assert.Equal("failed", State(manager, _a1).Status);
+        var expected = (await _claude.Check(settings).RunAsync(folder, SessionFolder.Find(settings, folder), tools, Ct)).Where(static p => p.Advice is not null).ToArray();
+        string[] names = ["folder_trust", "git_clone", "claude_sign_in", "permission_mode", "mcp_servers", "angelia", "plugins", .. tools.Select(static t => "tool:" + t)];
+        Assert.Equal(names, expected.Select(static p => p.Name), StringComparer.Ordinal);
+        Assert.EndsWith(string.Concat(expected.Select(static p => $"\n- {p.Name}: {p.Advice}")), error, StringComparison.Ordinal);
+
+        // What the server takes.
+        Assert.InRange(error.Length, 1001, 10_000);
+        Assert.DoesNotContain(_claude.Plain, error, StringComparison.Ordinal);
+        Assert.False(_claude.WasStarted(_a1));
+        Assert.False(Directory.Exists(_claude.Paths.State));
+    }
+
+    [Fact]
+    public async Task A_failed_check_fetches_nothing_into_the_clone()
+    {
+        var commit = _claude.CommitToOrigin("new");
+        var before = _claude.StateOfClone();
+        var manager = Manager();
+
+        await manager.StartAsync(Request(_a1, goal: "x") with { Tools = ["missing"] }, Ct);
+
+        Assert.Contains("\n- tool:missing: ", State(manager, _a1).Error, StringComparison.Ordinal);
+        Assert.False(State(manager, _a1).WorktreeKept);
+        Assert.Equal(before, _claude.StateOfClone());
+        Assert.Throws<InvalidOperationException>(() => StandIn.Git(_claude.Folder, "cat-file", "-e", commit));
+        Assert.False(Directory.Exists(_claude.Paths.State));
+    }
+
+    [Fact]
+    public async Task A_folder_of_the_config_that_is_gone_is_one_of_the_points()
+    {
+        var settings = _claude.Settings() with { PermissionMode = "plan" };
+        Directory.Delete(_claude.Folder, recursive: true);
+        var manager = Manager(settings: settings);
+
+        await manager.StartAsync(Request(_a1, goal: "x"), Ct);
+
+        Assert.Contains("\n- folder: The folder 'app' does not exist any more. Choose", State(manager, _a1).Error, StringComparison.Ordinal);
+        Assert.Contains("\n- permission_mode: ", State(manager, _a1).Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_worktree_comes_from_the_clone_that_was_checked()
+    {
+        // The config names a link, which leads to another clone once the check has begun. That one is not trusted.
+        var root = Path.GetDirectoryName(_claude.Claude)!;
+        StandIn.Git(root, "clone", "--quiet", _claude.Origin, "elsewhere");
+        var link = Path.Combine(root, "link");
+        Directory.CreateSymbolicLink(link, _claude.Folder);
+        _claude.AnswerWith("auth status", "ln -sfn \"$root/elsewhere\" \"$root/link\"; echo '{\"loggedIn\":true,\"authMethod\":\"claude.ai\"}'");
+        var settings = _claude.Settings() with { Folders = new Dictionary<string, string>(StringComparer.Ordinal) { ["app"] = link } };
+        var manager = Manager(settings: settings);
+
+        await manager.StartAsync(Request(_a1, goal: "x"), Ct);
+
+        Assert.Equal(Path.Combine(root, "elsewhere"), Native.RealPath(link));
+        Assert.Equal(Path.Combine(_claude.Folder, ".git"), StandIn.Git(_claude.StartedIn(_a1), "rev-parse", "--git-common-dir"));
+    }
+
+    [Fact]
+    public async Task A_stop_during_the_check_wins_and_nothing_starts_after_it()
+    {
+        _claude.AnswerWith("auth status", "touch \"$root/checking\"; exec sleep 600");
+        var manager = Manager();
+        var start = manager.StartAsync(Request(_a1, goal: "x"), Ct);
+        while (!File.Exists(Path.Combine(Path.GetDirectoryName(_claude.Claude)!, "checking")))
+        {
+            await Task.Delay(20, Ct);
+        }
+
+        await manager.StopAsync(_a1, Ct);
+        await start;
+
+        Assert.Equal(new SessionReport("stopped"), State(manager, _a1));
+        Assert.False(_claude.WasStarted(_a1));
+        Assert.False(Directory.Exists(_claude.Paths.Worktrees));
+    }
+
+    [Fact]
     public async Task A_folder_that_is_not_trusted_is_refused_by_its_key()
     {
         _claude.Trust();
@@ -163,7 +267,9 @@ public sealed class SessionManagerTests : IDisposable
         _claude.Behave("exit 1");
         await manager.StartAsync(Request(_a2, goal: "x"), Ct);
 
-        File.WriteAllText(_claude.Claude, "#!/does/not/exist\n");
+        // It answers the check, and is broken from then on.
+        _claude.Behave(StandIn.Ready);
+        _claude.Hook("post-checkout", "echo '#!/does/not/exist' > \"$root/claude\"");
         await manager.StartAsync(Request(_a3, goal: "x"), Ct);
 
         Assert.Contains("start dialogs", State(manager, _a1).Error, StringComparison.Ordinal);
@@ -234,6 +340,37 @@ public sealed class SessionManagerTests : IDisposable
         Assert.Equal(stop ? "stopped" : "failed", State(manager, _a1).Status);
         Assert.Empty(StandIn.WithArgument(seconds));
         Assert.Empty(StandIn.Processes(_a1));
+    }
+
+    [Fact]
+    public async Task A_tmux_server_without_sessions_has_none()
+    {
+        // For a moment it is like this after its last session has ended.
+        _claude.Paths.CreateState();
+        _claude.Tmux("start-server", ";", "set-option", "-g", "exit-empty", "off");
+        var manager = Manager();
+
+        Assert.Empty(await manager.TakeOverAsync(Ct));
+        await manager.StopAsync(_a1, Ct);
+
+        Assert.Equal("stopped", State(manager, _a1).Status);
+    }
+
+    [Fact]
+    public async Task A_tmux_server_that_ends_while_it_is_asked_is_asked_again()
+    {
+        _claude.Paths.CreateState();
+        using var server = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        server.Bind(new UnixDomainSocketEndPoint(_claude.Paths.TmuxSocket));
+        server.Listen();
+        var taken = Manager().TakeOverAsync(Ct);
+
+        using (await server.AcceptAsync(Ct))
+        {
+            File.Delete(_claude.Paths.TmuxSocket);
+        }
+
+        Assert.Empty(await taken);
     }
 
     [Fact]
@@ -372,12 +509,12 @@ public sealed class SessionManagerTests : IDisposable
     private static SessionReport State(SessionManager manager, string id) =>
         Assert.Single(manager.Sessions, s => string.Equals(s.Id, id, StringComparison.Ordinal)).State;
 
-    private SessionManager Manager(SessionTimings? timings = null, int maxSessions = 5, string? claudeConfigDir = null) => new(
-        _claude.Settings(maxSessions: maxSessions),
+    private SessionManager Manager(SessionTimings? timings = null, int maxSessions = 5, string? claudeConfigDir = null, AgentSettings? settings = null) => new(
+        settings ?? _claude.Settings(maxSessions: maxSessions),
         _claude.Paths with { ClaudeConfigDir = claudeConfigDir },
         timings ?? StandIn.Timings,
         new Tmux(_claude.Paths),
-        new FolderTrust(_claude.Paths),
+        _claude.Check(settings ?? _claude.Settings(), timings),
         new Worktrees(_claude.Paths, timings ?? StandIn.Timings, NullLogger<Worktrees>.Instance),
         NullLogger<SessionManager>.Instance);
 }

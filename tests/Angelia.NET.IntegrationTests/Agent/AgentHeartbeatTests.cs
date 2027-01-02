@@ -21,7 +21,7 @@ public sealed class AgentHeartbeatTests(AngeliaFactory factory) : IClassFixture<
             AngeliaFactory.Machine,
             new WorkerKey(factory.WorkerKey),
             "/usr/bin/true",
-            "plan",
+            "auto",
             2,
             new Dictionary<string, string>(StringComparer.Ordinal) { ["docs"] = "/srv/docs", ["app"] = "/srv/app" },
             TimeSpan.FromHours(24),

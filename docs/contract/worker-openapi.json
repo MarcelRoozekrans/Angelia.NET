@@ -342,6 +342,12 @@
                           },
                           "channel": {
                             "type": "string"
+                          },
+                          "tools": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           }
                         },
                         "required": [
@@ -350,7 +356,8 @@
                           "name",
                           "goal",
                           "prompt",
-                          "channel"
+                          "channel",
+                          "tools"
                         ]
                       }
                     },
@@ -489,7 +496,7 @@
                       "null"
                     ],
                     "default": null,
-                    "maxLength": 1000
+                    "maxLength": 10000
                   },
                   "worktree_kept": {
                     "type": "boolean",
